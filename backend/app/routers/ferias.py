@@ -1,3 +1,5 @@
+import re
+import unicodedata
 from datetime import date
 from typing import Annotated
 
@@ -7,7 +9,7 @@ from sqlalchemy.orm import Session, noload, selectinload
 
 from ..correo import enviar_bienvenida_visitante, enviar_sin_fallar, rango_fechas
 from ..database import DB
-from ..models import Empresa, Feria, Inscripcion, Lead, Organizador, Visitante, VistaFicha
+from ..models import CanalRegistro, Empresa, Feria, Inscripcion, Lead, Organizador, Visitante, VistaFicha
 from ..planes import (
     bloquear_feria,
     exigir_aforo_del_plan,
@@ -19,6 +21,8 @@ from ..planes import (
 from ..schemas import (
     AsistenciaOut,
     AsistenciaRegistrar,
+    CanalCrear,
+    CanalOut,
     EmpresaPublicaOut,
     EstadisticasOut,
     EstadoFeria,
@@ -95,10 +99,25 @@ def exigir_cupo(db: Session, feria: Feria) -> None:
         raise HTTPException(status.HTTP_409_CONFLICT, FERIA_LLENA)
 
 
-def inscribir(db: Session, feria: Feria, visitante_id: str, *, forzar: bool = False) -> Inscripcion:
+def canal_de(db: Session, feria_id: str, codigo: str | None) -> str | None:
+    """Id del canal activo de esa feria con ese código (?c= del enlace). Un código desconocido, de otra feria o
+    ya retirado no impide el registro: simplemente cuenta como enlace general."""
+    codigo = (codigo or "").strip().lower()
+    if not codigo:
+        return None
+    return db.scalar(
+        select(CanalRegistro.id).where(
+            CanalRegistro.feria_id == feria_id, CanalRegistro.codigo == codigo, CanalRegistro.activo.is_(True)
+        )
+    )
+
+
+def inscribir(
+    db: Session, feria: Feria, visitante_id: str, *, forzar: bool = False, canal_id: str | None = None
+) -> Inscripcion:
     """Inscribe al visitante (si ya lo estaba devuelve la inscripción).
 
-    `forzar` (el organizador) ignora el cierre de inscripciones y el aforo.
+    `forzar` (el organizador) ignora el cierre de inscripciones y el aforo. `canal_id`: cartel por el que llegó.
     """
     actual = db.scalar(
         select(Inscripcion).where(Inscripcion.feria_id == feria.id, Inscripcion.visitante_id == visitante_id)
@@ -113,7 +132,7 @@ def inscribir(db: Session, feria: Feria, visitante_id: str, *, forzar: bool = Fa
         exigir_cupo(db, feria)
     # El límite del plan del organizador vale también para el organizador (el aforo no).
     exigir_cupo_visitantes(db, feria, es_organizador=forzar)
-    ins = Inscripcion(id=uid("ins-"), feria_id=feria.id, visitante_id=visitante_id)
+    ins = Inscripcion(id=uid("ins-"), feria_id=feria.id, visitante_id=visitante_id, canal_id=canal_id)
     db.add(ins)
     return ins
 
@@ -340,6 +359,75 @@ def estadisticas(feria_id: str, db: DB, sesion: SesionGestor):
 # ---------- Inscripciones ----------
 
 
+# ---------- Canales de registro (un QR por cartel o medio de difusión) ----------
+
+MAX_CANALES = 30
+
+
+def _codigo_canal(db: Session, feria_id: str, nombre: str) -> str:
+    """«Entrada principal» → «entrada-principal» (único en la feria; si ya existe, «-2», «-3»…)."""
+    base = unicodedata.normalize("NFKD", nombre).encode("ascii", "ignore").decode().lower()
+    base = re.sub(r"[^a-z0-9]+", "-", base).strip("-")[:30] or "canal"
+    usados = set(db.scalars(select(CanalRegistro.codigo).where(CanalRegistro.feria_id == feria_id)).all())
+    codigo, n = base, 2
+    while codigo in usados:
+        codigo, n = f"{base}-{n}", n + 1
+    return codigo
+
+
+def _inscritos_por_canal(db: Session, feria_id: str) -> dict[str | None, int]:
+    return dict(
+        db.execute(
+            select(Inscripcion.canal_id, func.count()).where(Inscripcion.feria_id == feria_id).group_by(Inscripcion.canal_id)
+        ).all()
+    )
+
+
+@router.get("/ferias/{feria_id}/canales", response_model=list[CanalOut])
+def listar_canales(feria_id: str, db: DB, sesion: SesionGestor):
+    """Carteles activos de la feria con cuántos inscritos trajo cada uno."""
+    feria = feria_de(db, feria_id, sesion)
+    canales = db.scalars(
+        select(CanalRegistro).where(CanalRegistro.feria_id == feria.id, CanalRegistro.activo.is_(True)).order_by(CanalRegistro.creado_en)
+    ).all()
+    totales = _inscritos_por_canal(db, feria.id)
+    return [CanalOut.model_validate(c).model_copy(update={"inscritos": totales.get(c.id, 0)}) for c in canales]
+
+
+@router.post("/ferias/{feria_id}/canales", response_model=CanalOut, status_code=status.HTTP_201_CREATED)
+def crear_canal(feria_id: str, data: CanalCrear, db: DB, sesion: SesionOrganizador):
+    feria = feria_de(db, feria_id, sesion)
+    nombre = " ".join(data.nombre.split())
+    if not nombre:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Escribe el nombre del cartel.")
+    activos = db.scalars(
+        select(CanalRegistro.nombre).where(CanalRegistro.feria_id == feria.id, CanalRegistro.activo.is_(True))
+    ).all()
+    if len(activos) >= MAX_CANALES:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Cada feria puede tener hasta {MAX_CANALES} carteles.")
+    if any(n.casefold() == nombre.casefold() for n in activos):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Ya hay un cartel llamado «{nombre}» en esta feria.")
+    canal = CanalRegistro(id=uid("canal-"), feria_id=feria.id, nombre=nombre, codigo=_codigo_canal(db, feria.id, nombre))
+    db.add(canal)
+    db.commit()
+    return CanalOut.model_validate(canal)
+
+
+@router.delete("/ferias/{feria_id}/canales/{canal_id}", status_code=status.HTTP_204_NO_CONTENT)
+def eliminar_canal(feria_id: str, canal_id: str, db: DB, sesion: SesionOrganizador):
+    """Si ya trajo inscritos se retira (su QR deja de contar, pero sus números quedan en las estadísticas)."""
+    feria = feria_de(db, feria_id, sesion)
+    canal = db.get(CanalRegistro, canal_id)
+    if canal is None or canal.feria_id != feria.id or not canal.activo:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Cartel no encontrado")
+    if _inscritos_por_canal(db, feria.id).get(canal.id):
+        canal.activo = False
+    else:
+        db.delete(canal)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get("/inscripciones", response_model=list[InscripcionOut])
 def listar_inscripciones(
     db: DB,
@@ -388,7 +476,7 @@ def crear_inscripcion(
     visitante = obtener_visitante(db, visitante_id)
     feria = feria_de(db, data.feria_id, sesion)
     ya_inscrito = esta_inscrito(db, feria.id, visitante_id)
-    ins = inscribir(db, feria, visitante_id, forzar=sesion.role == "organizador")
+    ins = inscribir(db, feria, visitante_id, forzar=sesion.role == "organizador", canal_id=canal_de(db, feria.id, data.canal))
     db.commit()
     if not ya_inscrito:
         avisar_inscripcion(tareas, feria, visitante)

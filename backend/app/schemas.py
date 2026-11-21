@@ -321,6 +321,8 @@ class CiudadTotal(CamelModel):
 
 class EstadisticasOut(CamelModel):
     total_inscritos: int
+    # Inscritos por cartel/canal (vacío si la feria no tiene canales).
+    registros_por_canal: list["CanalTotal"] = []
     asistentes: int
     inscritos_por_dia: list[InscritosDia]
     escaneos_por_hora: list[EscaneosHora]
@@ -342,6 +344,28 @@ class InscripcionCrear(CamelModel):
     feria_id: str
     # Solo el organizador lo indica; el visitante se inscribe a sí mismo.
     visitante_id: str | None = None
+    # Código del cartel/canal por el que llegó (?c= del enlace). Si no es de esa feria se ignora.
+    canal: str | None = Field(default=None, max_length=40)
+
+
+class CanalCrear(CamelModel):
+    nombre: str = Field(min_length=1, max_length=80)
+
+
+class CanalOut(CamelModel):
+    id: str
+    nombre: str
+    codigo: str
+    creado_en: Fecha
+    # Inscritos que llegaron por este canal.
+    inscritos: int = 0
+
+
+class CanalTotal(CamelModel):
+    # None = enlace general (sin canal).
+    canal_id: str | None
+    nombre: str
+    total: int
 
 
 class InscripcionOut(CamelModel):
@@ -451,6 +475,8 @@ class VisitanteCrear(CamelModel):
     codigo_verificacion: str | None = Field(default=None, max_length=10)
     # Debe ser true: el visitante acepta la política de privacidad y tratamiento de datos.
     acepta_politica: bool = False
+    # Código del cartel/canal por el que llegó (?c= del enlace de registro). Si no es de esa feria se ignora.
+    canal: str | None = Field(default=None, max_length=40)
 
     @field_validator("email")
     @classmethod
@@ -505,6 +531,8 @@ class VisitanteFila(VisitanteOut):
     asistio_en: Fecha | None = None
     # Empresas de la feria que lo registraron (leads).
     leads: int = 0
+    # Cartel por el que se registró en esta feria; "" = enlace general.
+    canal: str = ""
 
 
 class PaginaVisitantes(CamelModel):

@@ -8,7 +8,7 @@ from ..config import settings
 from ..correo import enviar_bienvenida_visitante, enviar_sin_fallar, rango_fechas
 from ..database import DB
 from ..limites import limite, registrar_intento
-from ..models import CodigoVerificacion, Empresa, Inscripcion, Lead, Visitante
+from ..models import CanalRegistro, CodigoVerificacion, Empresa, Inscripcion, Lead, Visitante
 from ..paginacion import BuscarParam, PaginaParam, PorPaginaParam, coincide, recortar, total
 from ..schemas import (
     CambioCorreo,
@@ -25,7 +25,7 @@ from ..utils import ahora, generar_codigo, leer_codigo_visitante, uid
 from ..verificacion import crear_y_enviar, verificar
 from ..planes import bloquear_feria, exigir_cupo_visitantes
 from ..registros import registrar_aceptacion, registrar_actividad
-from .ferias import avisar_inscripcion, esta_inscrito, exigir_cupo, exigir_inscripcion, feria_de, ids_ferias_de, inscribir
+from .ferias import avisar_inscripcion, canal_de, esta_inscrito, exigir_cupo, exigir_inscripcion, feria_de, ids_ferias_de, inscribir
 
 router = APIRouter(prefix="/visitantes", tags=["visitantes"])
 
@@ -79,7 +79,6 @@ def listar(
 
 @router.get("/pagina", response_model=PaginaVisitantes)
 def listar_pagina(
-    request: Request,
     db: DB,
     sesion: Annotated[Sesion, Depends(requiere("organizador", "superadmin"))],
     feria_id: Annotated[str, Query(alias="feriaId")],
@@ -92,10 +91,7 @@ def listar_pagina(
 
     La búsqueda (nombre, código, correo, teléfono, empresa o ciudad) y el filtro de asistencia se hacen en la base.
     """
-    feria = feria_de(db, feria_id, sesion)
-    if sesion.role == "superadmin" and pagina == 1:
-        registrar_actividad(db, sesion, "datos.ver", f"Consultó los visitantes de «{feria.nombre}»", entidad="feria", entidad_id=feria.id, request=request)
-        db.commit()
+    feria_de(db, feria_id, sesion)
     leads = (
         select(func.count())
         .select_from(Lead)
@@ -105,8 +101,9 @@ def listar_pagina(
         .scalar_subquery()
     )
     base = (
-        select(Visitante, Inscripcion.asistio_en, leads.label("leads"))
+        select(Visitante, Inscripcion.asistio_en, leads.label("leads"), CanalRegistro.nombre)
         .join(Inscripcion, Inscripcion.visitante_id == Visitante.id)
+        .outerjoin(CanalRegistro, CanalRegistro.id == Inscripcion.canal_id)
         .where(Inscripcion.feria_id == feria_id)
     )
     resumen = db.execute(
@@ -120,8 +117,8 @@ def listar_pagina(
     filas = db.execute(recortar(base.order_by(Inscripcion.creado_en.desc(), Visitante.id), pagina, por_pagina)).all()
     return PaginaVisitantes(
         items=[
-            VisitanteFila.model_validate(v).model_copy(update={"asistio_en": asistio_en, "leads": n})
-            for v, asistio_en, n in filas
+            VisitanteFila.model_validate(v).model_copy(update={"asistio_en": asistio_en, "leads": n, "canal": canal or ""})
+            for v, asistio_en, n, canal in filas
         ],
         total=total(db, base),
         pagina=pagina,
@@ -295,7 +292,7 @@ def crear(
         codigo = generar_codigo()
 
     visitante = Visitante(
-        **data.model_dump(exclude={"email", "codigo_verificacion", "feria_id", "acepta_politica", "empresa_web"}), email=email, id=uid("vis-"), codigo=codigo
+        **data.model_dump(exclude={"email", "codigo_verificacion", "feria_id", "acepta_politica", "empresa_web", "canal"}), email=email, id=uid("vis-"), codigo=codigo
     )
     _registrar_aceptacion(visitante)
     db.add(visitante)
@@ -305,7 +302,8 @@ def crear(
         origen="registro_organizador" if es_org else "registro_publico", request=request,
         registrado_por=sesion.nombre if es_org and sesion else "",
     )
-    inscribir(db, feria, visitante.id, forzar=es_org)
+    # El cartel por el que llegó solo cuenta en el registro público (en la puerta lo registra el organizador).
+    inscribir(db, feria, visitante.id, forzar=es_org, canal_id=None if es_org else canal_de(db, feria.id, data.canal))
     db.commit()
     if email:
         # En segundo plano: el registro responde de inmediato y un correo fallido no lo afecta.

@@ -338,13 +338,12 @@ def listar_ferias(db: DB, _: SesionSuper):
 @router.get("/admin/visitantes/pagina", response_model=PaginaVisitantesAdmin)
 def visitantes(
     db: DB,
-    sesion: SesionSuper,
-    request: Request,
+    _: SesionSuper,
     q: BuscarParam = "",
     pagina: PaginaParam = 1,
     por_pagina: PorPaginaParam = 25,
 ):
-    """Visitantes de toda la plataforma con en cuántas ferias están inscritos. La consulta queda registrada."""
+    """Visitantes de toda la plataforma con en cuántas ferias están inscritos."""
     ferias = (
         select(func.count()).select_from(Inscripcion).where(Inscripcion.visitante_id == Visitante.id).correlate(Visitante).scalar_subquery()
     )
@@ -352,12 +351,8 @@ def visitantes(
     filtro = coincide(q, Visitante.nombre, Visitante.codigo, Visitante.email, Visitante.empresa, Visitante.ciudad)
     if filtro is not None:
         base = base.where(filtro)
+    # Ver la lista no se registra (llenaba el registro); sí queda cada ficha de visitante que se abre.
     filas = db.execute(recortar(base.order_by(Visitante.creado_en.desc(), Visitante.id), pagina, por_pagina)).all()
-    if pagina == 1:
-        registrar_actividad(
-            db, sesion, "datos.ver", f"Consultó la lista de visitantes{f' (búsqueda: {q.strip()})' if q.strip() else ''}", request=request
-        )
-        db.commit()
     return PaginaVisitantesAdmin(
         items=[VisitanteAdminFila.model_validate(v).model_copy(update={"ferias": n}) for v, n in filas],
         total=total(db, base),

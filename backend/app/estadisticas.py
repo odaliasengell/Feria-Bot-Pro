@@ -10,11 +10,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .config import settings
-from .models import Empresa, Feria, Inscripcion, Lead, Visitante, VistaFicha
+from .models import CanalRegistro, Empresa, Feria, Inscripcion, Lead, Visitante, VistaFicha
 from .models import CALIFICACIONES
-from .schemas import CiudadTotal, EmpresaRanking, EscaneosHora, EstadisticasOut, InscritosDia, VisitanteOut
+from .schemas import CanalTotal, CiudadTotal, EmpresaRanking, EscaneosHora, EstadisticasOut, InscritosDia, VisitanteOut
 
 SIN_CIUDAD = "Sin ciudad"
+DIRECTO = "Enlace general"
 
 
 def _local(t: datetime) -> datetime:
@@ -55,9 +56,25 @@ def _ciudades(nombres: list[str]) -> list[CiudadTotal]:
     return sorted(filas, key=lambda f: (f.ciudad == SIN_CIUDAD, -f.total, f.ciudad.casefold()))
 
 
+def _por_canal(db: Session, feria: Feria, canal_ids: list[str | None]) -> list[CanalTotal]:
+    """Inscritos por cartel. Vacío si la feria no usa carteles (no aporta nada mostrar solo el enlace general)."""
+    canales = db.scalars(select(CanalRegistro).where(CanalRegistro.feria_id == feria.id)).all()
+    if not canales:
+        return []
+    cuenta = Counter(canal_ids)
+    filas = [
+        CanalTotal(canal_id=c.id, nombre=c.nombre if c.activo else f"{c.nombre} (retirado)", total=cuenta.get(c.id, 0))
+        for c in canales
+        if c.activo or cuenta.get(c.id)
+    ]
+    conocidos = {c.id for c in canales}
+    filas.append(CanalTotal(canal_id=None, nombre=DIRECTO, total=sum(n for k, n in cuenta.items() if k not in conocidos)))
+    return sorted(filas, key=lambda f: (-f.total, f.canal_id is None, f.nombre.casefold()))
+
+
 def calcular(db: Session, feria: Feria) -> EstadisticasOut:
     inscripciones = db.execute(
-        select(Inscripcion.creado_en, Inscripcion.asistio_en, Visitante.ciudad)
+        select(Inscripcion.creado_en, Inscripcion.asistio_en, Inscripcion.canal_id, Visitante.ciudad)
         .join(Visitante, Visitante.id == Inscripcion.visitante_id)
         .where(Inscripcion.feria_id == feria.id)
     ).all()
@@ -91,6 +108,7 @@ def calcular(db: Session, feria: Feria) -> EstadisticasOut:
 
     return EstadisticasOut(
         total_inscritos=len(inscripciones),
+        registros_por_canal=_por_canal(db, feria, [i.canal_id for i in inscripciones]),
         asistentes=sum(1 for i in inscripciones if i.asistio_en is not None),
         inscritos_por_dia=_inscritos_por_dia([i.creado_en for i in inscripciones]),
         escaneos_por_hora=_escaneos_por_hora(list(escaneos)),

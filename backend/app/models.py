@@ -182,6 +182,8 @@ class Inscripcion(Base):
     creado_en: Mapped[datetime] = mapped_column(Fecha, default=ahora, index=True)
     # Entrada a la feria registrada en la puerta (POST /ferias/:id/asistencia); NULL = aún no llegó.
     asistio_en: Mapped[datetime | None] = mapped_column(Fecha)
+    # Cartel/canal por el que llegó (?c= en el enlace de registro); NULL = enlace general («Directo»).
+    canal_id: Mapped[str | None] = mapped_column(String(40), index=True)
 
     feria: Mapped[Feria] = relationship()
     visitante: Mapped[Visitante] = relationship()
@@ -222,6 +224,23 @@ class Lead(Base):
 
     empresa: Mapped[Empresa] = relationship()
     visitante: Mapped[Visitante] = relationship()
+
+
+class CanalRegistro(Base):
+    """Un cartel o medio de difusión de la feria con su propio QR (entrada, redes, volante…).
+
+    El enlace de registro lleva `?c=<codigo>`: cada inscripción guarda por cuál llegó. Al quitarlo se desactiva
+    (deja de contar registros nuevos) pero se conserva para las estadísticas de lo que ya trajo."""
+
+    __tablename__ = "canales_registro"
+    __table_args__ = (UniqueConstraint("feria_id", "codigo", name="uq_canal_feria_codigo"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    feria_id: Mapped[str] = mapped_column(String(40), index=True)
+    nombre: Mapped[str] = mapped_column(String(80))
+    codigo: Mapped[str] = mapped_column(String(40))
+    activo: Mapped[bool] = mapped_column(Boolean, default=True)
+    creado_en: Mapped[datetime] = mapped_column(Fecha, default=ahora)
 
 
 class VistaFicha(Base):

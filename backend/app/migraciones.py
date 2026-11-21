@@ -249,6 +249,41 @@ def _cifrar_existentes(engine: Engine) -> None:
                 print(f"[migración] {len(filas)} valores cifrados en {tabla}.{columna}", flush=True)
 
 
+def _agregar_canal(engine: Engine) -> None:
+    """Canal de registro de cada inscripción (la tabla canales_registro la crea create_all)."""
+    columnas = {c["name"] for c in inspect(engine).get_columns("inscripciones")}
+    if "canal_id" not in columnas:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE inscripciones ADD COLUMN canal_id VARCHAR(40) NULL"))
+            conn.execute(text("CREATE INDEX ix_inscripciones_canal_id ON inscripciones (canal_id)"))
+    # En bases creadas antes (p. ej. XAMPP) las tablas viejas pueden tener otra collation que la nueva: al unirlas
+    # MySQL da «Illegal mix of collations». Se iguala la tabla nueva a la de inscripciones.
+    if engine.dialect.name != "mysql":
+        return
+    with engine.begin() as conn:
+        def collation(tabla: str) -> str | None:
+            return conn.scalar(
+                text("SELECT TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t"),
+                {"t": tabla},
+            )
+
+        objetivo, actual = collation("inscripciones"), collation("canales_registro")
+        if objetivo and actual and objetivo != actual:
+            charset = objetivo.split("_")[0]
+            conn.execute(text(f"ALTER TABLE canales_registro CONVERT TO CHARACTER SET {charset} COLLATE {objetivo}"))
+
+
+def _quitar_consultas_de_listas(engine: Engine) -> None:
+    """Ver una lista de visitantes ya no se registra (llenaba el registro de actividad): borra las que quedaron.
+    Las fichas de visitante abiertas («Abrió la ficha de …») se conservan."""
+    with engine.begin() as conn:
+        n = conn.execute(
+            text("DELETE FROM auditoria WHERE accion = 'datos.ver' AND descripcion LIKE :p"), {"p": "Consultó %"}
+        ).rowcount
+    if n:
+        print(f"[migración] {n} consultas de listas quitadas del registro de actividad", flush=True)
+
+
 def migrar(engine: Engine) -> None:
     _agregar_ferias(engine)
     _agregar_politica(engine)
@@ -263,3 +298,5 @@ def migrar(engine: Engine) -> None:
     _historico_aceptaciones(engine)
     _agregar_pago_tarjeta(engine)
     _cifrar_existentes(engine)
+    _quitar_consultas_de_listas(engine)
+    _agregar_canal(engine)
