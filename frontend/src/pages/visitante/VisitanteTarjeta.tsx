@@ -33,6 +33,8 @@ export default function VisitanteTarjeta() {
   const id = session?.refId ?? '';
   const [params, setParams] = useSearchParams();
   const pedida = params.get('feria');
+  // Cartel por el que llegó a la feria pedida (?c=): cuenta para ese cartel al inscribirse.
+  const canal = params.get('c');
   const enLinea = useEnLinea();
   const { data, cargando, error: errorCarga, recargar } = useAsync(
     () =>
@@ -95,7 +97,7 @@ export default function VisitanteTarjeta() {
     setInscribiendo(f.id);
     setError(null);
     try {
-      await inscripcionesApi.inscribir(f.id);
+      await inscripcionesApi.inscribir(f.id, undefined, f.id === pedida ? canal : null);
       verFeria(f.id);
       recargar();
     } catch (err) {

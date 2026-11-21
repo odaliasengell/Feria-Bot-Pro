@@ -333,6 +333,17 @@ textarea.input { resize: vertical; min-height: 44px; }
 
 /* ---------- credenciales y carteles QR (superficie de marca) ---------- */
 .credencial-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+/* Carteles por canal (un QR por medio de difusión) */
+.carteles { width: 100%; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
+.carteles p { margin: 2px 0 0; }
+.carteles-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.carteles-lista li { display: flex; align-items: center; gap: 2px; }
+.cartel-opcion { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 12px; border: 1px solid var(--frost); border-radius: var(--r); background: var(--paper); color: var(--ink); font: inherit; cursor: pointer; text-align: left; }
+.cartel-opcion span { font-weight: 600; font-size: 14px; }
+.cartel-opcion small { font-size: 12px; }
+.cartel-opcion:hover { border-color: var(--slate); }
+.cartel-opcion.activo { border-color: var(--ink); background: var(--mint-soft); box-shadow: 2px 2px 0 0 var(--ink); }
+.carteles form .input { min-width: 0; }
 .credencial-acciones { justify-content: center; }
 .credencial-error { color: var(--crimson); text-align: center; }
 .credencial, .cartel {

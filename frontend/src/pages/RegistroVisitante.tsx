@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, CalendarDays, ChevronRight, MapPin, Sparkles } from 'lucide-react';
 import type { Feria } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -129,11 +129,15 @@ function FormularioRegistro({ feria, onCambiarFeria }: { feria: Feria; onCambiar
   const [enviando, setEnviando] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
+  // Cartel por el que llegó (QR de «Entrada», «Redes»…): se guarda con la inscripción.
+  const [params] = useSearchParams();
+  const canal = params.get('c');
+  const ingresar = `/ingresar?rol=visitante&feria=${encodeURIComponent(feria.id)}${canal ? `&c=${encodeURIComponent(canal)}` : ''}`;
   const email = form.email.trim().toLowerCase();
   const v = useValidacion(erroresVisitante(form));
 
   async function registrar(codigoVerificacion?: string) {
-    const v = await visitantesApi.crear(feria.id, form, codigoVerificacion, trampa);
+    const v = await visitantesApi.crear(feria.id, form, codigoVerificacion, trampa, canal);
     login(await authApi.visitante(v.codigo));
     navigate(`/visitante?nuevo=1&feria=${encodeURIComponent(feria.id)}`);
   }
@@ -224,7 +228,7 @@ function FormularioRegistro({ feria, onCambiarFeria }: { feria: Feria; onCambiar
             {yaTieneCuenta && (
               <>
                 {' '}
-                <Link to={`/ingresar?rol=visitante&feria=${encodeURIComponent(feria.id)}`}>Ingresar ahora</Link>
+                <Link to={ingresar}>Ingresar ahora</Link>
               </>
             )}
           </Alert>
@@ -233,7 +237,7 @@ function FormularioRegistro({ feria, onCambiarFeria }: { feria: Feria; onCambiar
           {enviando ? 'Enviando código…' : 'Continuar'} <ArrowRight size={18} />
         </button>
         <p className="muted small center">
-          ¿Ya tienes tarjeta? <Link to={`/ingresar?rol=visitante&feria=${encodeURIComponent(feria.id)}`}>Ingresa con tu código</Link>
+          ¿Ya tienes tarjeta? <Link to={ingresar}>Ingresa con tu código</Link>
         </p>
       </form>
     </>

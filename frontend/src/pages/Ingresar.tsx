@@ -22,7 +22,11 @@ export default function Ingresar() {
   const inicial = (params.get('rol') as Role) || 'visitante';
   /** Feria desde la que llegó el visitante (registro con correo ya existente): se le ofrece inscribirse al entrar. */
   const feriaPendiente = params.get('feria');
-  const destinoVisitante = feriaPendiente ? `/visitante?feria=${encodeURIComponent(feriaPendiente)}` : '/visitante';
+  // Cartel por el que llegó (?c=): se conserva para que la inscripción cuente para ese cartel.
+  const canal = params.get('c');
+  const destinoVisitante = feriaPendiente
+    ? `/visitante?feria=${encodeURIComponent(feriaPendiente)}${canal ? `&c=${encodeURIComponent(canal)}` : ''}`
+    : '/visitante';
   const [rol, setRol] = useState<Role>(inicial === 'superadmin' || ROLES.some((r) => r.id === inicial) ? inicial : 'visitante');
   /** El acceso del equipo de FeriaBot Pro no aparece en las pestañas: se entra por /ingresar?rol=superadmin. */
   const esAdmin = rol === 'superadmin';

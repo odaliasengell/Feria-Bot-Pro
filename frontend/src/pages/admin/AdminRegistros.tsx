@@ -18,7 +18,7 @@ export const ORIGEN_ACEPTACION: Record<string, string> = {
 
 const ACCIONES: [string, string][] = [
   ['', 'Todo'],
-  ['datos.ver', 'Consultas de datos'],
+  ['datos.ver', 'Fichas de visitantes abiertas'],
   ['feria', 'Ferias'],
   ['visitante', 'Visitantes'],
   ['organizador', 'Organizadores'],

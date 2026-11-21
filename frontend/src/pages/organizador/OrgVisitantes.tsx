@@ -72,7 +72,7 @@ function VisitantesFeria({ feria }: { feria: Feria }) {
     try {
       const todos = await todasLasPaginas((p) => visitantesApi.pagina(feria.id, { ...filtro, pagina: p, porPagina: 100 }));
       descargarExcel(`visitantes-${feria.nombre}`, [
-        ['Código', 'Nombre', 'Teléfono', 'Correo', 'Empresa', 'Ciudad', 'Registro', 'Asistió', 'Empresas que lo registraron'],
+        ['Código', 'Nombre', 'Teléfono', 'Correo', 'Empresa', 'Ciudad', 'Registro', 'Asistió', 'Empresas que lo registraron', 'Cartel'],
         ...todos.map((v) => [
           v.codigo,
           v.nombre,
@@ -83,6 +83,7 @@ function VisitantesFeria({ feria }: { feria: Feria }) {
           fecha(v.creadoEn),
           v.asistioEn ? fechaHora(v.asistioEn) : 'No',
           String(v.leads),
+          v.canal || 'Enlace general',
         ]),
       ], { hoja: 'Visitantes' });
     } catch (err) {

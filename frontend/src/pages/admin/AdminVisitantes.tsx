@@ -13,7 +13,7 @@ import { Alert, Avatar, EmptyState, Loader, Modal, PageHeader } from '../../comp
 import Paginacion from '../../components/Paginacion';
 import { ORIGEN_ACEPTACION } from './AdminRegistros';
 
-/** Todos los visitantes de la plataforma. Cada consulta queda en el registro de actividad. */
+/** Todos los visitantes de la plataforma. Cada ficha que se abre queda en el registro de actividad. */
 export default function AdminVisitantes() {
   const [q, setQ] = useState('');
   const busqueda = useDebounce(q.trim());
@@ -77,8 +77,8 @@ export default function AdminVisitantes() {
         subtitle="Todos los visitantes registrados en la plataforma, con sus ferias y la constancia de su consentimiento."
       />
       <p className="aviso-datos small">
-        <ShieldCheck size={15} /> Datos personales protegidos por la LOPDP: úsalos solo para administrar la plataforma y dar soporte. Cada consulta queda
-        registrada.
+        <ShieldCheck size={15} /> Datos personales protegidos por la LOPDP: úsalos solo para administrar la plataforma y dar soporte. Cada ficha que
+        abres queda registrada.
       </p>
       {cargando && !data ? (
         <Loader />

@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { Building2, CalendarDays, Check, Copy, CopyPlus, ImagePlus, Link2, MapPin, Pencil, Plus, Printer, Trash2, Users } from 'lucide-react';
-import type { Feria, NuevaFeria } from '../../types';
+import type { CanalRegistro, Feria, NuevaFeria } from '../../types';
 import { feriasApi, miPlanApi } from '../../services/api';
 import { useAsync } from '../../lib/useAsync';
 import { cifra } from '../../lib/planes';
@@ -507,9 +507,66 @@ function FormDuplicar({
 }
 
 function EnlaceRegistro({ feria }: { feria: Feria }) {
-  const url = enlaceRegistro(feria.id);
+  const { data: canales, recargar } = useAsync(() => feriasApi.canales(feria.id), [feria.id]);
+  // null = cartel general (sin canal).
+  const [elegido, setElegido] = useState<CanalRegistro | null>(null);
+  const url = enlaceRegistro(feria.id) + (elegido ? `?c=${encodeURIComponent(elegido.codigo)}` : '');
   const [copiado, setCopiado] = useState(false);
   const toast = useToast();
+  const confirmar = useConfirmar();
+  const [nombre, setNombre] = useState('');
+  const [creando, setCreando] = useState(false);
+
+  function elegir(c: CanalRegistro | null) {
+    setElegido(c);
+    setCopiado(false);
+  }
+
+  async function crear(e: FormEvent) {
+    e.preventDefault();
+    if (!nombre.trim()) return;
+    setCreando(true);
+    try {
+      const nuevo = await feriasApi.crearCanal(feria.id, nombre.trim());
+      setNombre('');
+      await recargar();
+      elegir(nuevo);
+      toast.exito(`Cartel «${nuevo.nombre}» creado. Imprime su QR.`);
+    } catch (err) {
+      toast.error(mensajeError(err, 'No se pudo crear el cartel.'));
+    } finally {
+      setCreando(false);
+    }
+  }
+
+  async function quitar(c: CanalRegistro) {
+    const ok = await confirmar({
+      titulo: 'Quitar cartel',
+      mensaje: (
+        <>
+          <p>
+            ¿Quitar el cartel <b>«{c.nombre}»</b>?
+          </p>
+          <p className="muted small">
+            {c.inscritos > 0
+              ? `Sus ${c.inscritos} inscritos se conservan en las estadísticas. Si alguien escanea un cartel ya impreso, podrá registrarse igual, pero contará como enlace general.`
+              : 'Si alguien escanea un cartel ya impreso, podrá registrarse igual, pero contará como enlace general.'}
+          </p>
+        </>
+      ),
+      confirmar: 'Quitar cartel',
+      peligro: true,
+    });
+    if (!ok) return;
+    try {
+      await feriasApi.eliminarCanal(feria.id, c.id);
+      if (elegido?.id === c.id) elegir(null);
+      await recargar();
+      toast.exito(`Cartel «${c.nombre}» quitado.`);
+    } catch (err) {
+      toast.error(mensajeError(err, 'No se pudo quitar el cartel.'));
+    }
+  }
 
   async function copiar() {
     try {
@@ -548,8 +605,57 @@ function EnlaceRegistro({ feria }: { feria: Feria }) {
         </button>
       </div>
       <button className="btn btn-outline no-print" onClick={() => window.print()}>
-        <Printer size={16} /> Imprimir cartel
+        <Printer size={16} /> Imprimir cartel{elegido ? ` «${elegido.nombre}»` : ''}
       </button>
+
+      <section className="carteles no-print">
+        <div>
+          <strong>Carteles por canal</strong>
+          <p className="muted small">
+            Crea un QR para cada lugar o medio donde difundes la feria (entrada, redes, volantes…). Cada registro guarda por cuál llegó y lo
+            ves en el resumen, en «Registros por cartel».
+          </p>
+        </div>
+        <ul className="carteles-lista">
+          <li>
+            <button type="button" className={`cartel-opcion ${elegido === null ? 'activo' : ''}`} onClick={() => elegir(null)} aria-pressed={elegido === null}>
+              <span>General</span>
+              <small className="muted">enlace sin cartel</small>
+            </button>
+          </li>
+          {(canales ?? []).map((c) => (
+            <li key={c.id}>
+              <button
+                type="button"
+                className={`cartel-opcion ${elegido?.id === c.id ? 'activo' : ''}`}
+                onClick={() => elegir(c)}
+                aria-pressed={elegido?.id === c.id}
+              >
+                <span>{c.nombre}</span>
+                <small className="muted">
+                  {c.inscritos} {c.inscritos === 1 ? 'inscrito' : 'inscritos'}
+                </small>
+              </button>
+              <button type="button" className="icon-btn danger" onClick={() => quitar(c)} aria-label={`Quitar el cartel ${c.nombre}`} title="Quitar">
+                <Trash2 size={15} />
+              </button>
+            </li>
+          ))}
+        </ul>
+        <form className="row-gap" onSubmit={crear}>
+          <input
+            className="input grow"
+            value={nombre}
+            onChange={(e) => setNombre(e.target.value)}
+            maxLength={80}
+            placeholder="Ej. Entrada principal, Instagram, Volante universidades"
+            aria-label="Nombre del nuevo cartel"
+          />
+          <button className="btn btn-primary" disabled={creando || !nombre.trim()}>
+            <Plus size={16} /> {creando ? 'Creando…' : 'Nuevo cartel'}
+          </button>
+        </form>
+      </section>
     </div>
   );
 }

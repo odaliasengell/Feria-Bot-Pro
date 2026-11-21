@@ -13,6 +13,7 @@ import type {
   EstadoFeria,
   EstadoLead,
   EstadisticasFeria,
+  CanalRegistro,
   Feria,
   FeriaPublica,
   Inscripcion,
@@ -222,6 +223,14 @@ export const feriasApi = {
 
   /** Borra también sus empresas, leads e inscripciones. Las cuentas de visitante se conservan. */
   eliminar: (id: string) => pedir<void>('DELETE', `/ferias/${encodeURIComponent(id)}`),
+
+  /** Carteles de la feria (un QR por medio de difusión) con cuántos inscritos trajo cada uno. */
+  canales: (feriaId: string) => pedir<CanalRegistro[]>('GET', `/ferias/${encodeURIComponent(feriaId)}/canales`),
+  crearCanal: (feriaId: string, nombre: string) =>
+    pedir<CanalRegistro>('POST', `/ferias/${encodeURIComponent(feriaId)}/canales`, { nombre }),
+  /** Si ya trajo inscritos se retira: su QR deja de contar, pero sus números quedan en las estadísticas. */
+  eliminarCanal: (feriaId: string, canalId: string) =>
+    pedir<void>('DELETE', `/ferias/${encodeURIComponent(feriaId)}/canales/${encodeURIComponent(canalId)}`),
 };
 
 export const inscripcionesApi = {
@@ -229,7 +238,8 @@ export const inscripcionesApi = {
   listar: (filtro: { visitanteId?: string; feriaId?: string } = {}) => pedir<Inscripcion[]>('GET', '/inscripciones', undefined, filtro),
 
   /** El visitante se inscribe a otra feria con su cuenta (el organizador indica `visitanteId`). */
-  inscribir: (feriaId: string, visitanteId?: string) => pedir<Inscripcion>('POST', '/inscripciones', { feriaId, visitanteId }),
+  inscribir: (feriaId: string, visitanteId?: string, canal?: string | null) =>
+    pedir<Inscripcion>('POST', '/inscripciones', { feriaId, visitanteId, canal: canal || undefined }),
 
   /** Organizador: quita al visitante de la feria (y sus leads en ella). */
   quitar: (feriaId: string, visitanteId: string) =>
@@ -296,8 +306,8 @@ export const visitantesApi = {
    * `authApi.enviarCodigo`. Siempre envía `aceptaPolitica: true`: llámalo solo con la casilla de la política
    * de privacidad y tratamiento de datos marcada (el backend responde 400 sin ella). Si el organizador usa un correo que ya tiene cuenta, se inscribe esa cuenta.
    */
-  crear: (feriaId: string, data: NuevoVisitante, codigoVerificacion?: string, empresaWeb = '') =>
-    pedir<Visitante>('POST', '/visitantes', { ...data, feriaId, aceptaPolitica: true, codigoVerificacion, empresaWeb }),
+  crear: (feriaId: string, data: NuevoVisitante, codigoVerificacion?: string, empresaWeb = '', canal?: string | null) =>
+    pedir<Visitante>('POST', '/visitantes', { ...data, feriaId, aceptaPolitica: true, codigoVerificacion, empresaWeb, canal: canal || undefined }),
 
   eliminar: (id: string) => pedir<void>('DELETE', `/visitantes/${encodeURIComponent(id)}`),
 };
@@ -403,7 +413,7 @@ export const adminApi = {
   aprobarSolicitud: (id: string) => pedir<OrganizadorAdmin>('POST', `/admin/solicitudes/${encodeURIComponent(id)}/aprobar`),
   /** Todas las ferias de todos los organizadores (sin portada; para editar se pide la feria completa). */
   ferias: () => pedir<FeriaAdmin[]>('GET', '/admin/ferias'),
-  /** Visitantes de toda la plataforma (la consulta queda en el registro de actividad). */
+  /** Visitantes de toda la plataforma (abrir la ficha de uno queda en el registro de actividad). */
   visitantes: (opciones: { q?: string; pagina: number; porPagina: number }) =>
     pedir<Pagina<VisitanteAdminFila>>('GET', '/admin/visitantes/pagina', undefined, {
       q: opciones.q?.trim(),

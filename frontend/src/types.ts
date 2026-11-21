@@ -136,6 +136,8 @@ export interface Pagina<T> {
 export interface VisitanteFila extends Visitante {
   asistioEn?: string | null;
   leads: number;
+  /** Cartel por el que se registró en esta feria; "" = enlace general. */
+  canal?: string;
 }
 
 export interface PaginaVisitantes extends Pagina<VisitanteFila> {
@@ -215,6 +217,16 @@ export interface DocumentoLegal {
 }
 
 /** GET /ferias/:id/estadisticas (días y horas en hora local del servidor). */
+/** Cartel o medio de difusión de una feria con su propio QR (`/registro/:feriaId?c=codigo`). */
+export interface CanalRegistro {
+  id: string;
+  nombre: string;
+  codigo: string;
+  creadoEn: string;
+  /** Inscritos que llegaron por este cartel. */
+  inscritos: number;
+}
+
 export interface EstadisticasFeria {
   totalInscritos: number;
   asistentes: number;
@@ -225,6 +237,8 @@ export interface EstadisticasFeria {
   rankingEmpresas: { empresaId: string; nombre: string; logo?: string | null; leads: number; vistas: number }[];
   /** Ordenadas de más a menos visitantes; «Sin ciudad» al final. */
   ciudades: { ciudad: string; total: number }[];
+  /** Inscritos por cartel/canal, de más a menos («Enlace general» = sin cartel). Vacío si la feria no usa carteles. */
+  registrosPorCanal?: { canalId: string | null; nombre: string; total: number }[];
   totalEmpresas: number;
   totalLeads: number;
   totalVistas: number;

@@ -84,7 +84,46 @@ export default function GraficosFeria({ stats }: { stats: EstadisticasFeria }) {
       <InscritosPorDia datos={stats.inscritosPorDia} />
       <EscaneosPorHora datos={stats.escaneosPorHora} />
       <Ciudades datos={stats.ciudades} />
+      {(stats.registrosPorCanal?.length ?? 0) > 0 && <PorCanal datos={stats.registrosPorCanal!} />}
     </div>
+  );
+}
+
+/** Por qué cartel o medio llegó cada inscrito (solo si la feria usa carteles). */
+function PorCanal({ datos }: { datos: NonNullable<EstadisticasFeria['registrosPorCanal']> }) {
+  const alto = Math.max(140, datos.length * 34 + 24);
+  const total = datos.reduce((s, c) => s + c.total, 0);
+  return (
+    <Card title="Registros por cartel">
+      {total === 0 ? (
+        <SinDatos>Aún nadie se registró con los carteles de esta feria.</SinDatos>
+      ) : (
+        <>
+          <div style={{ height: alto }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={datos} layout="vertical" margin={{ top: 0, right: 36, bottom: 0, left: 0 }} barCategoryGap={4}>
+                <CartesianGrid stroke={GRID} horizontal={false} />
+                <XAxis type="number" allowDecimals={false} tick={eje} tickLine={false} axisLine={false} />
+                <YAxis type="category" dataKey="nombre" tick={eje} tickLine={false} axisLine={{ stroke: GRID }} width={120} />
+                <Tooltip cursor={{ fill: 'rgba(10, 14, 28, 0.05)' }} content={<Burbuja titulo={(l) => String(l)} unidad={['inscrito', 'inscritos']} />} />
+                <Bar
+                  dataKey="total"
+                  fill={SERIE}
+                  radius={[0, 4, 4, 0]}
+                  maxBarSize={22}
+                  isAnimationActive={false}
+                  label={{ position: 'right', fontSize: 12, fill: TEXTO }}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+          <VerDatos
+            columnas={['Cartel', 'Inscritos']}
+            filas={datos.map((c) => [`${c.nombre} (${Math.round((c.total / total) * 100)}%)`, c.total])}
+          />
+        </>
+      )}
+    </Card>
   );
 }
 
