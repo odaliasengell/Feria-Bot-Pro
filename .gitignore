@@ -1,0 +1,2 @@
+# Variables de Docker Compose (claves): nunca se suben. La plantilla es .env.docker.example.
+.env

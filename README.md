@@ -20,13 +20,16 @@ organizadores por planes (Básico, Profesional y Premium), con pago por transfer
 7. [Tecnologías](#tecnologías)
 8. [Estructura del repositorio](#estructura-del-repositorio)
 9. [Instalación en desarrollo](#instalación-en-desarrollo)
-10. [Cuentas y datos de prueba](#cuentas-y-datos-de-prueba)
-11. [Configuración (.env)](#configuración-env)
-12. [Seguridad y protección de datos](#seguridad-y-protección-de-datos)
-13. [Pruebas](#pruebas)
-14. [Publicación en producción](#publicación-en-producción)
-15. [Equipo y forma de trabajo](#equipo-y-forma-de-trabajo)
-16. [Más documentación](#más-documentación)
+10. [Con Docker (todo en un comando)](#con-docker-todo-en-un-comando)
+11. [Guía de uso](#guía-de-uso)
+12. [Cuentas y datos de prueba](#cuentas-y-datos-de-prueba)
+13. [Configuración (.env)](#configuración-env)
+14. [Seguridad y protección de datos](#seguridad-y-protección-de-datos)
+15. [Pruebas](#pruebas)
+16. [Integración continua (CI/CD)](#integración-continua-cicd)
+17. [Publicación en producción](#publicación-en-producción)
+18. [Equipo y forma de trabajo](#equipo-y-forma-de-trabajo)
+19. [Más documentación](#más-documentación)
 
 ---
 
@@ -212,6 +215,9 @@ flowchart LR
 ```
 Feria-Bot-Pro/
 ├── README.md                ← este archivo
+├── docker-compose.yml       MySQL + API + web con un solo comando
+├── .env.docker.example      valores opcionales para Docker
+├── .github/workflows/ci.yml integración continua (pruebas y compilación en cada push)
 ├── backend/                 API FastAPI
 │   ├── app/
 │   │   ├── main.py          arranque, middlewares, manejo de errores
@@ -229,7 +235,11 @@ Feria-Bot-Pro/
 │   │   ├── seed.py          datos de demostración
 │   │   ├── datos_prueba.py  carga masiva de datos de prueba
 │   │   └── crear_superadmin.py  crear el Super Administrador en producción
+│   ├── tests/               pruebas unitarias (pytest)
+│   ├── pruebas_seguridad.py pruebas de seguridad OWASP contra la API en marcha
 │   ├── requirements.txt
+│   ├── requirements-dev.txt dependencias de pruebas
+│   ├── Dockerfile
 │   ├── .env.example
 │   └── README.md            detalle técnico: endpoints, variables, correos, seguridad
 └── frontend/                SPA React
@@ -238,8 +248,10 @@ Feria-Bot-Pro/
     │   ├── components/      piezas reutilizables (tablas, checkout, cajita de pago…)
     │   ├── context/         sesión, feria elegida, avisos y confirmaciones
     │   ├── services/api.ts  todas las llamadas al backend
-    │   ├── lib/             utilidades, validaciones, paginación, planes
+    │   ├── lib/             utilidades, validaciones, paginación, planes (+ sus pruebas *.test.ts)
     │   └── types.ts         tipos compartidos
+    ├── Dockerfile           compila la app y la sirve con nginx
+    ├── nginx.conf           rutas de React y proxy /api hacia la API
     ├── .env.example
     └── README.md
 ```
@@ -292,6 +304,74 @@ npm run dev
 Abre **http://localhost:5173**. Con `VITE_API_URL=/api` el frontend llega al backend por el proxy de Vite.
 
 > La cámara del navegador (escáner de QR) solo funciona en `localhost` o con HTTPS.
+
+---
+
+## Con Docker (todo en un comando)
+
+Alternativa a la instalación anterior: no hace falta XAMPP, Python ni Node, solo
+[Docker Desktop](https://www.docker.com/products/docker-desktop/) abierto.
+
+```powershell
+docker compose up --build
+```
+
+Abre **http://localhost:8080**. Se levantan tres contenedores:
+
+| Contenedor | Qué es | Detalle |
+| --- | --- | --- |
+| `db` | MySQL 8.4 | Datos en el volumen `mysql-datos` (no se pierden al apagar) |
+| `api` | Backend FastAPI | Crea las tablas y las cuentas de prueba al arrancar |
+| `web` | Frontend compilado con nginx | Publica la app en el puerto 8080 y reenvía `/api` al backend |
+
+Comandos útiles:
+
+```powershell
+docker compose up -d --build     # en segundo plano
+docker compose logs -f api       # ver la API (sin SMTP, aquí salen los códigos de verificación)
+docker compose exec api python -m app.datos_prueba    # cargar datos de prueba masivos
+docker compose down              # apagar (los datos se conservan)
+docker compose down -v           # apagar y BORRAR la base de datos
+```
+
+- Documentación de la API: http://localhost:8080/api/docs
+- Para cambiar contraseñas, claves, correo o puerto, copia `.env.docker.example` como `.env` en la raíz del
+  proyecto y edítalo. Sin ese archivo se usan valores de desarrollo, **no aptos para producción**.
+
+---
+
+## Guía de uso
+
+Recorrido completo de una feria, de principio a fin (con las cuentas de prueba de la sección siguiente):
+
+**1. El Super Administrador da de alta al organizador**
+1. Entra en `/ingresar?rol=superadmin`.
+2. En **Planes** revisa precios, límites y los datos bancarios para las transferencias.
+3. Crea la cuenta en **Organizadores → Nuevo organizador**, o aprueba la que llegue en **Solicitudes**
+   (cuando alguien contrata desde la página principal).
+
+**2. El organizador prepara la feria**
+1. Entra en `/ingresar`, pestaña **Organizador**.
+2. **Ferias → Nueva feria**: nombre, fechas, lugar, portada y aforo (hasta el límite de su plan).
+3. **Empresas**: agrégalas una por una o súbelas con **Importar desde Excel**. Cada empresa recibe su acceso por correo.
+4. **Ferias → Enlace de registro**: imprime el cartel con el QR de registro. En **Carteles por canal** puedes crear
+   un QR distinto para la entrada, redes sociales, volantes… y ver después por cuál llegó cada visitante.
+
+**3. El visitante se registra**
+1. Escanea el cartel (o abre el enlace) y llena sus datos; si usa correo, lo confirma con un código.
+2. Recibe su **tarjeta con QR** (también por correo). Puede instalar la app en el celular y verla sin internet.
+
+**4. El día de la feria**
+- **Entrada**: el organizador, en **Acceso**, escanea la tarjeta para registrar la asistencia.
+- **Stands**: la empresa entra en `/ingresar`, pestaña **Empresa**, y en **Escanear** lee el QR del visitante. Califica
+  el contacto (interesado, visita, correo, no interesado). En **Mi equipo** agrega vendedores con su propio acceso.
+- **Ficha digital**: el visitante, en **Escanear stand** (o con la cámara del celular), lee el QR del stand y ve los servicios y fotos de la empresa.
+
+**5. Después de la feria**
+- **Organizador**: **Resumen** (asistencia, inscritos por día, escaneos por hora, ciudades, registros por cartel),
+  **Visitantes** y **Leads**, con exportación a Excel.
+- **Empresa**: sus leads con nombre, correo y teléfono, y el seguimiento (nuevo, contactado, cotizado, cerrado).
+- **Visitante**: en su cuenta ve qué empresas registró y qué fichas abrió; puede editar o borrar su cuenta.
 
 ---
 
@@ -379,11 +459,53 @@ La lista completa con valores por defecto está en [`backend/README.md`](backend
 
 ## Pruebas
 
-- **Frontend**: `npm run build` revisa los tipos (TypeScript) y compila.
-- **Backend**: la API se probó con scripts que recorren cada flujo (ingresos, permisos entre organizadores, límites de
-  planes, solicitudes, pagos con un PayPhone simulado, cifrado, bloqueo de cuentas, inyección SQL y XSS) contra una
-  copia de la base de datos.
-- **Documentación interactiva**: http://localhost:8000/docs permite probar cada endpoint desde el navegador.
+Hay tres niveles de pruebas:
+
+| Tipo | Dónde | Cuántas | Necesita |
+| --- | --- | --- | --- |
+| Unitarias del backend | `backend/tests/` (pytest) | 103 | Nada (ni MySQL ni servidor) |
+| Unitarias del frontend | `frontend/src/lib/*.test.ts` (Vitest) | 75 | Nada |
+| Seguridad OWASP (integración) | `backend/pruebas_seguridad.py` | 74 | API en marcha con datos de prueba |
+
+**Unitarias del backend**: cifrado AES-256-GCM (incluido dato alterado y clave equivocada), contraseñas con bcrypt,
+tokens JWT (firma falsa, `alg: none`, vencidos), bloqueo tras 5 intentos fallidos, validaciones (RUC, contraseña,
+teléfono, enlaces `javascript:`), mensajes de error en español, estados y límites de los planes, estadísticas y
+códigos de los carteles.
+```powershell
+cd backend
+.\.venv\Scripts\python -m pip install -r requirements-dev.txt   # solo la primera vez
+.\.venv\Scripts\python -m pytest
+```
+
+**Unitarias del frontend**: validaciones de los formularios (las mismas reglas que el backend), generador de Excel
+(.xlsx), lectura de los QR y formatos de cifras, dinero y vencimientos.
+```powershell
+cd frontend
+npm test
+```
+
+**Seguridad OWASP**: ataca la API como un usuario malicioso (control de acceso, JWT, inyección SQL, XSS, archivos,
+pagos falsos, límites atacados en paralelo, fuerza bruta). Solo contra un entorno de pruebas; ver
+[`backend/README.md`](backend/README.md#protección-contra-spam-y-seguridad).
+
+Además, `npm run build` revisa los tipos de TypeScript, y la documentación interactiva
+(http://localhost:8000/docs, solo en desarrollo) permite probar cada endpoint desde el navegador.
+
+---
+
+## Integración continua (CI/CD)
+
+**CI** — [GitHub Actions](.github/workflows/ci.yml) se ejecuta en cada `push` y pull request a `main`:
+
+1. **Backend**: instala dependencias, comprueba que la app arranca y corre las pruebas unitarias (pytest).
+2. **Frontend**: corre las pruebas unitarias (Vitest), revisa los tipos y compila.
+3. **Docker**: si los dos anteriores pasan, construye las imágenes del `docker-compose.yml`.
+
+El resultado se ve en la pestaña **Actions** del repositorio (verde = todo bien, rojo = algo se rompió, con el
+detalle de qué prueba falló) y GitHub avisa por correo si falla.
+
+**CD** — Render despliega solo al recibir un `push` en `main`: el backend como *Web Service* (carpeta `backend`) y el
+frontend como *Static Site* (carpeta `frontend`). Ver [Publicación en producción](#publicación-en-producción).
 
 ---
 

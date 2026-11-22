@@ -1,0 +1,64 @@
+# FeriaBot Pro completo con un solo comando:
+#
+#   docker compose up --build
+#
+# Abre http://localhost:8080. Levanta MySQL, la API (FastAPI) y la web (React servida con nginx).
+# Es para desarrollo y demostraciones: los valores por defecto NO son para producción.
+# Para cambiarlos crea un archivo .env junto a este (ver .env.docker.example).
+
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: feriabot
+      MYSQL_USER: feriabot
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-feriabot}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-feriabot-root}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      # Portadas, logos y comprobantes viajan en base64.
+      - --max-allowed-packet=16M
+    volumes:
+      - mysql-datos:/var/lib/mysql
+    healthcheck:
+      # Por TCP (127.0.0.1) y no por socket: mientras MySQL se inicializa la primera vez corre un servidor temporal
+      # sin red que ya responde al ping por socket, y la API intentaría conectarse antes de tiempo.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-feriabot-root}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: mysql+pymysql://feriabot:${MYSQL_PASSWORD:-feriabot}@db:3306/feriabot?charset=utf8mb4
+      ENTORNO: ${ENTORNO:-desarrollo}
+      JWT_SECRET: ${JWT_SECRET:-solo-para-docker-local-cambia-esta-clave-en-produccion-0123456789}
+      CLAVE_CIFRADO: ${CLAVE_CIFRADO:-}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+      CORS_ORIGINS: '["${FRONTEND_URL:-http://localhost:8080}"]'
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      PAYPHONE_DEMO: ${PAYPHONE_DEMO:-true}
+    # La API no se publica: se entra por la web (http://localhost:8080/api/...).
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "${PUERTO_WEB:-8080}:80"
+
+volumes:
+  mysql-datos:

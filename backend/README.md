@@ -134,6 +134,29 @@ app/
 - En desarrollo todas las peticiones salen de 127.0.0.1: si haces muchas pruebas seguidas y ves «Demasiados
   intentos», reinicia el backend o pon `LIMITES_ACTIVOS=false`.
 
+**Pruebas unitarias** (`tests/`, pytest; no necesitan MySQL ni el servidor):
+```powershell
+cd backend
+.\.venv\Scripts\python -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python -m pytest            # todas
+.\.venv\Scripts\python -m pytest -k cifrado # solo las de un tema
+```
+Cubren cifrado, contraseñas, JWT, bloqueo por intentos, validaciones, traducción de errores, planes, estadísticas y
+carteles. Se ejecutan también en GitHub Actions en cada push (`.github/workflows/ci.yml`).
+
+**Pruebas de seguridad (OWASP Top 10)**: `backend/pruebas_seguridad.py` ataca la API como un usuario malicioso
+(control de acceso entre organizadores y roles, JWT alterado o sin firma, inyección SQL, XSS, archivos maliciosos,
+pagos falsos, límites de plan y aforo atacados en paralelo, fuerza bruta y ráfagas de peticiones) y reporta qué
+resistió. Solo contra un entorno de pruebas con los datos de prueba cargados:
+```powershell
+cd backend
+.\.venv\Scripts\python -m app.datos_prueba; .\.venv\Scripts\python -m app.datos_prueba --organizadores
+# API con LIMITES_ACTIVOS=false:
+.\.venv\Scripts\python pruebas_seguridad.py --url http://127.0.0.1:8000 --parte logica
+# API recién iniciada con LIMITES_ACTIVOS=true:
+.\.venv\Scripts\python pruebas_seguridad.py --url http://127.0.0.1:8000 --parte limites
+```
+
 ## Publicación
 
 **Primer Super Administrador en producción** (las credenciales de este README son solo de desarrollo):
