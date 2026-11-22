@@ -5,8 +5,18 @@ React 18 + TypeScript + Vite.
 ```bash
 npm install
 npm run dev      # http://localhost:5173
-npm run build
+npm test         # pruebas unitarias (Vitest)
+npm run build    # revisa tipos y compila en dist/
 ```
+
+**Pruebas unitarias**: archivos `src/lib/*.test.ts` (validaciones de formularios, Excel, QR y formatos). No necesitan
+navegador ni backend y corren en GitHub Actions en cada push.
+
+**Docker**: el `Dockerfile` compila la app y la sirve con nginx ([`nginx.conf`](nginx.conf): rutas de React y proxy
+`/api` hacia el backend). Se usa desde el `docker-compose.yml` de la raíz: `docker compose up --build`.
+
+**Producción (Render, Static Site)**: carpeta `frontend`, *Build Command* `npm install && npm run build`,
+*Publish Directory* `dist`, variable `VITE_API_URL` con la URL del backend y la regla *Rewrite* `/*` → `/index.html`.
 
 ## Roles y rutas
 
