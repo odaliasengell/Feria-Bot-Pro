@@ -1,4 +1,9 @@
-import type { Calificacion, EstadoLead } from '../types';
+import type { Calificacion, EstadoLead, Role } from '../types';
+
+/** Ruta del panel de cada rol. El del Super Administrador es /admin (no /superadmin). */
+export function rutaPanel(role: Role): string {
+  return role === 'superadmin' ? '/admin' : `/${role}`;
+}
 
 export const CALIFICACIONES: Record<Calificacion, { label: string; desc: string; tone: Tone }> = {
   interesado: { label: 'Interesado', desc: 'Quiere saber más', tone: 'teal' },

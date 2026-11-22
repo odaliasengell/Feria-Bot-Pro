@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { rutaPanel } from '../lib/utils';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, KeyRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -51,7 +52,7 @@ export default function RecuperarPassword() {
     if (!vPass.validar()) throw new Error(errorPassword(password) ?? errorConfirmacion(password, confirmar) ?? 'Revisa la contraseña.');
     login(await authApi.recuperarCambiar(correo, role, codigo, password));
     toast.exito('Contraseña cambiada. ¡Bienvenido de nuevo!');
-    navigate(role === 'superadmin' ? '/admin' : `/${role}`);
+    navigate(rutaPanel(role));
   }
 
   return (

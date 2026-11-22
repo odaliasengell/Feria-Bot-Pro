@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { leerQrStand, leerQrVisitante, iniciales, normalizar, qrVisitante } from './utils';
+import { leerQrStand, leerQrVisitante, iniciales, normalizar, qrVisitante, rutaPanel } from './utils';
 import { cifra, dinero, textoVencimiento, tonoUso } from './planes';
 
 describe('QR del visitante (lo escanea la empresa)', () => {
@@ -38,4 +38,9 @@ describe('planes', () => {
     [12, 'Vence en 12 días'],
     [-3, 'Venció hace 3 días'],
   ])('vencimiento %s → %s', (dias, texto) => expect(textoVencimiento(dias)).toBe(texto));
+});
+
+describe('rutaPanel («Ir a mi panel»)', () => {
+  it('el Super Administrador va a /admin', () => expect(rutaPanel('superadmin')).toBe('/admin'));
+  it.each(['organizador', 'empresa', 'visitante'] as const)('%s va a /%s', (rol) => expect(rutaPanel(rol)).toBe(`/${rol}`));
 });

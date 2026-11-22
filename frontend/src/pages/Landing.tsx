@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { rutaPanel } from '../lib/utils';
 import {
   ArrowRight,
   CalendarDays,
@@ -102,7 +103,7 @@ export default function Landing() {
           </div>
           <div className="topnav-actions">
             {session ? (
-              <Link to={`/${session.role}`} className="btn btn-primary btn-sm">
+              <Link to={rutaPanel(session.role)} className="btn btn-primary btn-sm">
                 Ir a mi panel <ArrowRight size={15} />
               </Link>
             ) : (

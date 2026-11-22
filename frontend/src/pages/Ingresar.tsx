@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { rutaPanel } from '../lib/utils';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, IdCard, LayoutDashboard, Store } from 'lucide-react';
 import type { Role } from '../types';
@@ -69,7 +70,7 @@ export default function Ingresar() {
             ? await authApi.empresa(email.trim(), password)
             : await authApi.visitante(codigo.trim());
       login(auth);
-      navigate(rol === 'visitante' ? destinoVisitante : rol === 'superadmin' ? '/admin' : `/${rol}`);
+      navigate(rol === 'visitante' ? destinoVisitante : rutaPanel(rol));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo ingresar');
     } finally {
