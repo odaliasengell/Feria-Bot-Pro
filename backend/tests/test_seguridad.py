@@ -41,7 +41,7 @@ def test_sin_token_no_hay_sesion():
 
 
 def test_token_firmado_con_otra_clave():
-    falso = jwt.encode({"sub": "org-1", "role": "superadmin", "nombre": "x"}, "otra-clave", algorithm=ALGORITMO)
+    falso = jwt.encode({"sub": "org-1", "role": "superadmin", "nombre": "x"}, "otra-clave-de-un-atacante-con-32-bytes-o-mas", algorithm=ALGORITMO)
     with pytest.raises(HTTPException) as e:
         sesion_opcional(bearer(falso))
     assert e.value.status_code == 401
