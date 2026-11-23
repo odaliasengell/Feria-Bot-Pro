@@ -1,10 +1,44 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+
+/**
+ * Content-Security-Policy de la app publicada. Si alguna vez se colara un XSS, el navegador no ejecuta scripts que
+ * no vengan de este sitio (ni scripts escritos dentro de la página), así que no puede robar la sesión guardada.
+ * Va como <meta> en el index.html compilado para que valga en cualquier hosting (Render, Docker/nginx…).
+ * Solo en `npm run build`: en desarrollo Vite usa scripts en línea que esta política bloquearía.
+ */
+const CSP = [
+  "default-src 'self'",
+  // PayPhone (Cajita de Pagos) y analítica sin cookies (Umami o Plausible, si se configuran).
+  "script-src 'self' https://*.payphonetodoesposible.com https://cloud.umami.is https://plausible.io",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://*.payphonetodoesposible.com",
+  "font-src 'self' data: https://fonts.gstatic.com https://*.payphonetodoesposible.com",
+  // Portadas y logos (data: o https), QR y exportaciones (blob:).
+  "img-src 'self' data: blob: https:",
+  // La API puede estar en otro dominio (Render: VITE_API_URL); solo por https.
+  "connect-src 'self' https:",
+  "frame-src https://*.payphonetodoesposible.com",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+].join('; ');
+
+function cspEnProduccion(): Plugin {
+  return {
+    name: 'feriabot-csp',
+    apply: 'build',
+    transformIndexHtml: () => [
+      { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: CSP }, injectTo: 'head-prepend' },
+    ],
+  };
+}
 
 export default defineConfig({
   plugins: [
     react(),
+    cspEnProduccion(),
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.png', 'apple-touch-icon.png'],
