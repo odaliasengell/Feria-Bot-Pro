@@ -1,11 +1,13 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
+import Isotipo from '../components/Isotipo';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, CalendarDays, ChevronRight, MapPin, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CalendarDays, ChevronRight, MapPin, Search, Sparkles } from 'lucide-react';
 import type { Feria } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { ApiError, authApi, feriasApi, visitantesApi } from '../services/api';
 import { useAsync } from '../lib/useAsync';
-import { rangoFechas } from '../lib/utils';
+import { normalizar, rangoFechas } from '../lib/utils';
+import { ordenarFerias } from '../lib/ferias';
 import { Alert, EmptyState, Loader, ErrorCarga } from '../components/ui';
 import CodigoCorreo from '../components/CodigoCorreo';
 import PortadaFeria from '../components/PortadaFeria';
@@ -36,7 +38,7 @@ export default function RegistroVisitante() {
     <div className="auth-page">
       <div className="auth-side tone-teal">
         <Link to="/" className="brand">
-          <img src="/logo-64.png" alt="" width={36} height={36} />
+          <Isotipo size={36} />
           <span>
             FeriaBot <b>Pro</b>
           </span>
@@ -76,8 +78,16 @@ export default function RegistroVisitante() {
   );
 }
 
-function ElegirFeria({ ferias, onElegir }: { ferias: Feria[]; onElegir: (f: Feria) => void }) {
-  if (ferias.length === 0)
+function ElegirFeria({ ferias: todas, onElegir }: { ferias: Feria[]; onElegir: (f: Feria) => void }) {
+  const [busqueda, setBusqueda] = useState('');
+  // En curso primero, luego las próximas por fecha; las llenas al final (no se puede inscribir en ellas).
+  const ferias = useMemo(() => {
+    const q = normalizar(busqueda.trim());
+    return [...todas]
+      .filter((f) => !q || normalizar(`${f.nombre} ${f.lugar}`).includes(q))
+      .sort((a, b) => Number(a.llena) - Number(b.llena) || ordenarFerias(a, b));
+  }, [todas, busqueda]);
+  if (todas.length === 0)
     return (
       <EmptyState icon={<CalendarDays />} title="No hay ferias con inscripciones abiertas">
         Vuelve pronto o pide el enlace de registro a la organización de la feria.
@@ -86,14 +96,29 @@ function ElegirFeria({ ferias, onElegir }: { ferias: Feria[]; onElegir: (f: Feri
   return (
     <>
       <p className="muted">Elige la feria a la que vas a asistir.</p>
+      {todas.length > 5 && (
+        <div className="search feria-list-buscar">
+          <Search size={17} />
+          <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar por nombre o ciudad" aria-label="Buscar feria" />
+        </div>
+      )}
+      {ferias.length === 0 && <p className="muted small center">Ninguna feria coincide con «{busqueda}».</p>}
       <ul className="feria-list">
         {ferias.map((f) => (
           <li key={f.id}>
-            <button type="button" className="feria-option" onClick={() => onElegir(f)}>
-              <PortadaFeria nombre={f.nombre} portada={f.portada} portadaAlt={f.portadaAlt} variante="mini" />
+            <button
+              type="button"
+              className={`feria-option ${f.llena ? 'is-llena' : ''}`}
+              onClick={() => onElegir(f)}
+              disabled={f.llena}
+              title={f.llena ? 'Se alcanzó el cupo de esta feria' : undefined}
+            >
+              <PortadaFeria nombre={f.nombre} rubro={f.rubro} portada={f.portada} portadaAlt={f.portadaAlt} variante="mini" />
               <div className="grow">
                 <strong>
-                  {f.nombre} {f.llena && <span className="badge tone-orange">Feria llena</span>}
+                  {f.nombre}{' '}
+                  {f.estado === 'en_curso' && <span className="badge tone-teal">Hoy</span>}
+                  {f.llena && <span className="badge tone-orange">Feria llena</span>}
                 </strong>
                 <span className="feria-card-meta muted small">
                   <span>

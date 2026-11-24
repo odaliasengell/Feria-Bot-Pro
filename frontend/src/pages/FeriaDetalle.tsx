@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
+import PaginaSitio from '../components/SitioLayout';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, CalendarDays, Check, ExternalLink, MapPin, Store } from 'lucide-react';
+import { ArrowRight, CalendarDays, Check, ExternalLink, MapPin, Store } from 'lucide-react';
 import type { EstadoFeria, FeriaPublica } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { feriasApi, inscripcionesApi } from '../services/api';
@@ -8,6 +9,8 @@ import { useAsync } from '../lib/useAsync';
 import { rangoFechas, type Tone } from '../lib/utils';
 import { Alert, Avatar, EmptyState, Loader } from '../components/ui';
 import PortadaFeria from '../components/PortadaFeria';
+import Volver from '../components/Volver';
+import { RUBROS } from '../lib/ferias';
 import { jsonLdFeria, usePagina } from '../lib/seo';
 
 const ESTADO: Record<EstadoFeria, { label: string; tone: Tone }> = {
@@ -40,22 +43,7 @@ export default function FeriaDetalle() {
   });
 
   return (
-    <div className="landing">
-      <nav className="topnav">
-        <div className="topnav-inner">
-          <Link to="/" className="brand">
-            <img src="/logo-64.png" alt="" width={32} height={32} />
-            <span>
-              FeriaBot <b>Pro</b>
-            </span>
-          </Link>
-          <div className="topnav-actions">
-            <Link to="/ferias" className="btn btn-outline btn-sm">
-              <ArrowLeft size={15} /> Ferias
-            </Link>
-          </div>
-        </div>
-      </nav>
+    <PaginaSitio>
 
       <main className="section feria-det">
         {cargando && !feria ? (
@@ -77,7 +65,7 @@ export default function FeriaDetalle() {
           <Detalle feria={feria} />
         )}
       </main>
-    </div>
+    </PaginaSitio>
   );
 }
 
@@ -85,11 +73,31 @@ function Detalle({ feria }: { feria: FeriaPublica }) {
   const est = ESTADO[feria.estado];
   return (
     <>
-      <PortadaFeria nombre={feria.nombre} portada={feria.portada} portadaAlt={feria.portadaAlt} variante="detalle" className="feria-det-portada" />
+      <Volver a="/ferias" texto="Todas las ferias" className="volver-arriba" />
+      {feria.portada ? (
+        <PortadaFeria nombre={feria.nombre} rubro={feria.rubro} portada={feria.portada} portadaAlt={feria.portadaAlt} variante="detalle" className="feria-det-portada" />
+      ) : (
+        // Sin foto: banner bajo con el color del rubro y el título encima (antes era un recuadro vacío de media pantalla).
+        <PortadaFeria
+          nombre={feria.nombre}
+          rubro={feria.rubro}
+          variante="detalle"
+          className="feria-banner"
+          encima={
+            <div className="feria-banner-contenido">
+              <div className="feria-det-badges">
+                <span className={`badge tone-${est.tone}`}>{est.label}</span>
+                {feria.rubro !== 'general' && <span className="badge tone-orange">{RUBROS[feria.rubro].label}</span>}
+              </div>
+              <h1>{feria.nombre}</h1>
+            </div>
+          }
+        />
+      )}
       <header className="feria-det-head">
         <div className="feria-det-info">
           <div className="feria-det-badges">
-            <span className={`badge tone-${est.tone}`}>{est.label}</span>
+            {feria.portada && <span className={`badge tone-${est.tone}`}>{est.label}</span>}
             {feria.estado !== 'finalizada' &&
               (feria.abierta && feria.llena ? (
                 <span className="badge tone-orange">Feria llena</span>
@@ -99,7 +107,7 @@ function Detalle({ feria }: { feria: FeriaPublica }) {
                 </span>
               ))}
           </div>
-          <h1>{feria.nombre}</h1>
+          {feria.portada && <h1>{feria.nombre}</h1>}
           <ul className="feria-det-meta">
             <li>
               <CalendarDays size={17} /> {rangoFechas(feria.fechaInicio, feria.fechaFin)}
@@ -136,8 +144,8 @@ function Detalle({ feria }: { feria: FeriaPublica }) {
                   <div className="grow">
                     <strong>{e.nombre}</strong>
                     {e.rubro && <span className="muted small">{e.rubro}</span>}
+                    {e.stand && <span className="code">Stand {e.stand}</span>}
                   </div>
-                  {e.stand && <span className="code">Stand {e.stand}</span>}
                 </Link>
               </li>
             ))}

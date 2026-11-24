@@ -1,6 +1,7 @@
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowLeft, CalendarDays, Compass, UserPlus } from 'lucide-react';
 import { usePagina } from '../lib/seo';
+import PaginaSitio from '../components/SitioLayout';
 
 /** Página 404: la ruta no existe. */
 export default function NoEncontrada() {
@@ -8,17 +9,7 @@ export default function NoEncontrada() {
   usePagina({ titulo: 'Página no encontrada', noIndex: true });
 
   return (
-    <div className="landing">
-      <nav className="topnav">
-        <div className="topnav-inner">
-          <Link to="/" className="brand">
-            <img src="/logo-64.png" alt="" width={32} height={32} />
-            <span>
-              FeriaBot <b>Pro</b>
-            </span>
-          </Link>
-        </div>
-      </nav>
+    <PaginaSitio>
       <main className="no-encontrada">
         <span className="no-encontrada-codigo" aria-hidden="true">
           404
@@ -45,6 +36,6 @@ export default function NoEncontrada() {
           </Link>
         </p>
       </main>
-    </div>
+    </PaginaSitio>
   );
 }

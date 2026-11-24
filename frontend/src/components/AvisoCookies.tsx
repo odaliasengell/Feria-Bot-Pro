@@ -34,8 +34,8 @@ export default function AvisoCookies() {
     <div className="aviso-cookies no-print" role="region" aria-label="Aviso de cookies">
       <Cookie size={20} className="aviso-cookies-icono" />
       <p>
-        Solo guardamos en tu navegador lo necesario para que la plataforma funcione (tu sesión y preferencias) y medimos
-        visitas de forma anónima, <b>sin cookies de seguimiento</b>. <Link to="/cookies">Más información</Link>
+        Usamos solo lo necesario para que la plataforma funcione, <b>sin cookies de seguimiento</b>.{' '}
+        <Link to="/cookies">Más información</Link>
       </p>
       <button type="button" className="btn btn-primary btn-sm" onClick={cerrar}>
         Entendido

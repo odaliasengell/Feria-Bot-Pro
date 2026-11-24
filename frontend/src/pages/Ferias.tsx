@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
+import PaginaSitio from '../components/SitioLayout';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, CalendarDays, CalendarCheck, MapPin, QrCode, ScanLine, Search, Store, Users, X } from 'lucide-react';
+import { ArrowRight, CalendarDays, CalendarCheck, MapPin, QrCode, ScanLine, Search, Store, Users, X } from 'lucide-react';
 import type { EstadoFeria, Feria } from '../types';
 import { feriasApi } from '../services/api';
 import { useAsync } from '../lib/useAsync';
@@ -92,25 +93,7 @@ export default function Ferias() {
   const cambiarFiltro = (f: Filtro) => setParams(f === 'todas' ? {} : { estado: f }, { replace: true });
 
   return (
-    <div className="landing">
-      <nav className="topnav">
-        <div className="topnav-inner">
-          <Link to="/" className="brand">
-            <img src="/logo-64.png" alt="" width={32} height={32} />
-            <span>
-              FeriaBot <b>Pro</b>
-            </span>
-          </Link>
-          <div className="topnav-actions">
-            <Link to="/" className="btn btn-outline btn-sm">
-              <ArrowLeft size={15} /> Inicio
-            </Link>
-            <Link to="/registro" className="btn btn-accent btn-sm">
-              Registrarme
-            </Link>
-          </div>
-        </div>
-      </nav>
+    <PaginaSitio>
 
       <main className="section ferias-pub">
         <header className={`ferias-hero ${destacada ? '' : 'sin-destacada'}`}>
@@ -131,7 +114,7 @@ export default function Ferias() {
                 <li>
                   <Store size={18} />
                   <b>{cifras.empresas}</b>
-                  <span>{cifras.empresas === 1 ? 'empresa participante' : 'empresas participantes'}</span>
+                  <span>{cifras.empresas === 1 ? 'empresa en ferias en curso o próximas' : 'empresas en ferias en curso o próximas'}</span>
                 </li>
                 <li>
                   <Users size={18} />
@@ -249,7 +232,7 @@ export default function Ferias() {
           </Link>
         </div>
       </section>
-    </div>
+    </PaginaSitio>
   );
 }
 
@@ -265,7 +248,7 @@ function FeriaDestacada({ feria: f }: { feria: Feria }) {
   return (
     <article className="feria-destacada">
       <Link to={`/ferias/${encodeURIComponent(f.id)}`} className="feria-destacada-portada" tabIndex={-1} aria-hidden="true">
-        <PortadaFeria nombre={f.nombre} portada={f.portada} portadaAlt={f.portadaAlt} variante="detalle" />
+        <PortadaFeria nombre={f.nombre} rubro={f.rubro} portada={f.portada} portadaAlt={f.portadaAlt} variante="detalle" />
         <span className="feria-destacada-sello">{f.estado === 'en_curso' ? 'Ahora' : 'Próximamente'}</span>
       </Link>
       <div className="feria-destacada-cuerpo">
@@ -304,32 +287,29 @@ function FeriaDestacada({ feria: f }: { feria: Feria }) {
   );
 }
 
+/** Tarjeta del calendario: la portada lleva nombre, fechas y ciudad; abajo, empresas y estado. */
 function TarjetaFeria({ feria: f }: { feria: Feria }) {
   const est = ESTADO[f.estado];
   return (
-    <Link to={`/ferias/${encodeURIComponent(f.id)}`} className="card feria-card feria-pub-card">
-      <PortadaFeria nombre={f.nombre} portada={f.portada} portadaAlt={f.portadaAlt} className="feria-card-portada" />
-      <div className="feria-card-top">
-        <span className={`badge tone-${est.tone}`}>{est.label}</span>
-        <EstadoInscripcion feria={f} />
-      </div>
-      <h3 className="feria-card-title">{f.nombre}</h3>
-      <div className="feria-card-meta muted small">
-        <span>
-          <CalendarDays size={14} /> {rangoFechas(f.fechaInicio, f.fechaFin)}
-        </span>
-        {f.lugar && (
-          <span>
-            <MapPin size={14} /> {f.lugar}
-          </span>
-        )}
-        <span>
+    <Link to={`/ferias/${encodeURIComponent(f.id)}`} className="card feria-pub-card" aria-label={`${f.nombre}, ${rangoFechas(f.fechaInicio, f.fechaFin)}`}>
+      <PortadaFeria
+        nombre={f.nombre}
+        rubro={f.rubro}
+        portada={f.portada}
+        portadaAlt={f.portadaAlt}
+        fechas={rangoFechas(f.fechaInicio, f.fechaFin)}
+        lugar={f.lugar}
+        conTexto
+        className="feria-card-portada"
+      />
+      <div className="feria-pub-pie">
+        <span className="muted">
           <Store size={14} /> {f.totalEmpresas} {f.totalEmpresas === 1 ? 'empresa' : 'empresas'}
         </span>
+        <span className={`feria-pub-estado tone-${est.tone}`}>
+          {f.estado !== 'finalizada' && f.abierta && f.llena ? 'Feria llena' : est.label}
+        </span>
       </div>
-      <span className="flow-link feria-pub-link">
-        Ver feria <ArrowRight size={15} />
-      </span>
     </Link>
   );
 }

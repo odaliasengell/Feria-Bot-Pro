@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import Isotipo from '../components/Isotipo';
 import { rutaPanel } from '../lib/utils';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, KeyRound } from 'lucide-react';
@@ -59,7 +60,7 @@ export default function RecuperarPassword() {
     <div className="auth-page">
       <div className="auth-side">
         <Link to="/" className="brand">
-          <img src="/logo-64.png" alt="" width={36} height={36} />
+          <Isotipo size={36} />
           <span>
             FeriaBot <b>Pro</b>
           </span>

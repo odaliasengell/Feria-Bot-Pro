@@ -1,4 +1,16 @@
-import type { EstadoFeria, Feria } from '../types';
+import {
+  CalendarDays,
+  Cpu,
+  GraduationCap,
+  HeartPulse,
+  House,
+  Plane,
+  Shirt,
+  Sprout,
+  UtensilsCrossed,
+  type LucideIcon,
+} from 'lucide-react';
+import type { EstadoFeria, Feria, RubroFeria } from '../types';
 import { hoyISO, type Tone } from './utils';
 
 export const ESTADO_FERIA: Record<EstadoFeria, { label: string; tone: Tone }> = {
@@ -6,6 +18,27 @@ export const ESTADO_FERIA: Record<EstadoFeria, { label: string; tone: Tone }> = 
   proxima: { label: 'Próxima', tone: 'blue' },
   finalizada: { label: 'Finalizada', tone: 'gray' },
 };
+
+/** Color de fondo e ícono de la portada generada de cada rubro (cuando la feria no tiene foto). */
+export const RUBROS: Record<RubroFeria, { label: string; color: string; icono: LucideIcon }> = {
+  general: { label: 'General', color: '#1e2a44', icono: CalendarDays },
+  construccion: { label: 'Construcción', color: '#334155', icono: House },
+  gastronomia: { label: 'Gastronomía', color: '#9a3412', icono: UtensilsCrossed },
+  salud: { label: 'Salud', color: '#0f766e', icono: HeartPulse },
+  educacion: { label: 'Educación', color: '#4c1d95', icono: GraduationCap },
+  tecnologia: { label: 'Tecnología', color: '#1e40af', icono: Cpu },
+  moda: { label: 'Moda y diseño', color: '#9d174d', icono: Shirt },
+  turismo: { label: 'Turismo', color: '#0e7490', icono: Plane },
+  agro: { label: 'Agro', color: '#3f6212', icono: Sprout },
+};
+export const RUBRO_ORDEN = Object.keys(RUBROS) as RubroFeria[];
+
+/** «Centro de Exposiciones Quito» → «Quito»; «Mall del Sol, Guayaquil» → «Guayaquil». */
+export function ciudadDe(lugar: string): string {
+  const partes = lugar.split(',').map((p) => p.trim()).filter(Boolean);
+  if (partes.length > 1) return partes[partes.length - 1]!;
+  return lugar.trim().split(/\s+/).slice(-1)[0] ?? '';
+}
 
 const ORDEN: Record<EstadoFeria, number> = { en_curso: 0, proxima: 1, finalizada: 2 };
 

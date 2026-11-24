@@ -41,7 +41,7 @@ export default defineConfig({
     cspEnProduccion(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.png', 'apple-touch-icon.png'],
+      includeAssets: ['favicon.png', 'isotipo.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'FeriaBot Pro',
         short_name: 'FeriaBot',

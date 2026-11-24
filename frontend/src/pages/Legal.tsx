@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
+import PaginaSitio from '../components/SitioLayout';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Cookie, FileText, Scale, ShieldCheck } from 'lucide-react';
+import { Cookie, FileText, Scale, ShieldCheck } from 'lucide-react';
 import type { SlugLegal } from '../types';
 import { legalApi } from '../services/api';
 import { useAsync } from '../lib/useAsync';
@@ -38,22 +39,7 @@ export default function Legal({ slug }: { slug: SlugLegal }) {
   const Icono = ICONO[slug];
 
   return (
-    <div className="legal-page">
-      <nav className="topnav">
-        <div className="topnav-inner">
-          <Link to="/" className="brand">
-            <img src="/logo-64.png" alt="" width={32} height={32} />
-            <span>
-              FeriaBot <b>Pro</b>
-            </span>
-          </Link>
-          <div className="topnav-actions">
-            <Link to="/" className="btn btn-outline btn-sm">
-              <ArrowLeft size={15} /> Volver al inicio
-            </Link>
-          </div>
-        </div>
-      </nav>
+    <PaginaSitio className="legal-page">
 
       <main className="legal-main">
         {cargando && !doc ? (
@@ -109,6 +95,6 @@ export default function Legal({ slug }: { slug: SlugLegal }) {
           </article>
         ) : null}
       </main>
-    </div>
+    </PaginaSitio>
   );
 }

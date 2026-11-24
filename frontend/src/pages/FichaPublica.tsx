@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, CalendarDays, CalendarPlus, CheckCircle2, Globe, ImageIcon, Mail, MapPin, MessageCircle, Phone, UserRound } from 'lucide-react';
+import PaginaSitio from '../components/SitioLayout';
+import { Link, useParams } from 'react-router-dom';
+import { CalendarDays, CalendarPlus, CheckCircle2, ScanLine, Globe, ImageIcon, Mail, MapPin, MessageCircle, Phone, UserRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ApiError, empresasApi, feriasApi, inscripcionesApi, vistasApi } from '../services/api';
 import { useAsync } from '../lib/useAsync';
 import { rangoFechas } from '../lib/utils';
 import { usePagina } from '../lib/seo';
 import { Avatar, EmptyState, Loader, ErrorCarga } from '../components/ui';
+import Volver from '../components/Volver';
 
 /** Ficha digital de una empresa. Es lo que abre el QR del stand. */
 export default function FichaPublica() {
   const { id = '' } = useParams();
   const { session } = useAuth();
-  const navigate = useNavigate();
   const { data, cargando, error: errorCarga, recargar } = useAsync(async () => {
     const empresa = await empresasApi.obtener(id);
     const feria = empresa ? await feriasApi.obtener(empresa.feriaId) : null;
@@ -39,7 +40,7 @@ export default function FichaPublica() {
           name: empresa.nombre,
           description: empresa.descripcion || empresa.rubro,
           url: empresa.sitioWeb || undefined,
-          email: empresa.email,
+          email: empresa.emailContacto || undefined,
           telephone: empresa.telefono,
         }
       : null,
@@ -73,32 +74,33 @@ export default function FichaPublica() {
     }
   }
 
-  if (cargando && !data) return <div className="ficha-page"><Loader /></div>;
+  if (cargando && !data) return <PaginaSitio className="ficha-page"><Loader /></PaginaSitio>;
   if (errorCarga && !data)
     return (
-      <div className="ficha-page">
+      <PaginaSitio className="ficha-page">
         <ErrorCarga error={errorCarga} onReintentar={recargar} titulo="No pudimos cargar la ficha" />
-      </div>
+      </PaginaSitio>
     );
   if (!empresa)
     return (
-      <div className="ficha-page">
+      <PaginaSitio className="ficha-page">
         <EmptyState icon={<ImageIcon />} title="Esta ficha no existe">
           <Link to="/" className="btn btn-primary">Ir al inicio</Link>
         </EmptyState>
-      </div>
+      </PaginaSitio>
     );
 
   const tel = empresa.telefono.replace(/[^\d+]/g, '');
   const wa = tel.replace(/^\+/, '');
 
   return (
-    <div className="ficha-page">
+    <PaginaSitio className="ficha-page">
       <div className="ficha-cover">
-        <button className="icon-btn" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/'))} aria-label="Volver">
-          <ArrowLeft size={20} />
-        </button>
-        <span className="brand-mini">FeriaBot Pro · Ficha digital</span>
+        {session?.role === 'visitante' ? (
+          <Volver a="/visitante" texto="Mi tarjeta" />
+        ) : (
+          <Volver a={feria ? `/ferias/${encodeURIComponent(feria.id)}` : '/ferias'} texto={feria ? 'Ver la feria' : 'Ver ferias'} />
+        )}
       </div>
 
       <div className="ficha">
@@ -120,7 +122,11 @@ export default function FichaPublica() {
 
         {registrada && (
           <div className="alert tone-teal ficha-visto">
-            <CheckCircle2 size={18} /> Guardamos esta empresa en tu historial de la feria.
+            <CheckCircle2 size={18} />
+            <span className="grow">Guardamos esta empresa en tu historial de la feria.</span>
+            <Link to="/visitante/escanear" className="btn btn-outline btn-sm">
+              <ScanLine size={15} /> Escanear otro stand
+            </Link>
           </div>
         )}
         {noInscrito && (
@@ -161,9 +167,9 @@ export default function FichaPublica() {
           )}
         </section>
 
-        <section className="card">
-          <h2 className="ficha-h2">Galería</h2>
-          {empresa.fotos.length ? (
+        {empresa.fotos.length > 0 && (
+          <section className="card">
+            <h2 className="ficha-h2">Galería</h2>
             <div className="galeria">
               {empresa.fotos.map((f, i) => (
                 <button key={i} className="galeria-item" onClick={() => setFotoActiva(f)}>
@@ -171,16 +177,8 @@ export default function FichaPublica() {
                 </button>
               ))}
             </div>
-          ) : (
-            <div className="galeria">
-              {[0, 1, 2].map((i) => (
-                <div key={i} className={`galeria-item placeholder p${i}`}>
-                  <ImageIcon size={26} />
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+          </section>
+        )}
 
         <section className="card">
           <h2 className="ficha-h2">Contacto</h2>
@@ -190,9 +188,11 @@ export default function FichaPublica() {
                 <UserRound size={18} /> {empresa.contactoNombre}
               </li>
             )}
-            <li>
-              <Mail size={18} /> <a href={`mailto:${empresa.email}`}>{empresa.email}</a>
-            </li>
+            {empresa.emailContacto && (
+              <li>
+                <Mail size={18} /> <a href={`mailto:${empresa.emailContacto}`}>{empresa.emailContacto}</a>
+              </li>
+            )}
             <li>
               <Phone size={18} /> <a href={`tel:${tel}`}>{empresa.telefono}</a>
             </li>
@@ -214,9 +214,11 @@ export default function FichaPublica() {
             <a className="btn btn-teal" href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer">
               <MessageCircle size={17} /> WhatsApp
             </a>
-            <a className="btn btn-outline" href={`mailto:${empresa.email}`}>
-              <Mail size={17} /> Escribir correo
-            </a>
+            {empresa.emailContacto && (
+              <a className="btn btn-outline" href={`mailto:${empresa.emailContacto}`}>
+                <Mail size={17} /> Escribir correo
+              </a>
+            )}
           </div>
         </section>
       </div>
@@ -226,6 +228,6 @@ export default function FichaPublica() {
           <img src={fotoActiva} alt={`Foto ampliada de ${empresa?.nombre ?? 'la empresa'}`} />
         </div>
       )}
-    </div>
+    </PaginaSitio>
   );
 }

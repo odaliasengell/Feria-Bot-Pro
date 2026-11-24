@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
+import Isotipo from '../components/Isotipo';
 import { rutaPanel } from '../lib/utils';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, IdCard, LayoutDashboard, Store } from 'lucide-react';
 import type { Role } from '../types';
-import { useAuth } from '../context/AuthContext';
+import { MOTIVO_SALIDA, useAuth } from '../context/AuthContext';
 import { authApi } from '../services/api';
 import { Alert, Field } from '../components/ui';
 import CodigoCorreo from '../components/CodigoCorreo';
@@ -39,6 +40,14 @@ export default function Ingresar() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  /** Por qué se cerró la sesión anterior (inactividad o vencida), para explicarlo al volver a ingresar. */
+  const [motivo] = useState(() => {
+    try {
+      return sessionStorage.getItem(MOTIVO_SALIDA);
+    } catch {
+      return null;
+    }
+  });
   const [enviando, setEnviando] = useState(false);
   /** Correo del visitante al que se envió el código para ingresar. */
   const [correoPendiente, setCorreoPendiente] = useState<string | null>(null);
@@ -82,7 +91,7 @@ export default function Ingresar() {
     <div className="auth-page">
       <div className="auth-side">
         <Link to="/" className="brand">
-          <img src="/logo-64.png" alt="" width={36} height={36} />
+          <Isotipo size={36} />
           <span>
             FeriaBot <b>Pro</b>
           </span>
@@ -122,6 +131,11 @@ export default function Ingresar() {
             </button>
           ))}
         </div>}
+
+        {motivo === 'inactividad' && (
+          <Alert tone="blue">Cerramos tu sesión por inactividad, para proteger tus datos. Vuelve a ingresar para continuar.</Alert>
+        )}
+        {motivo === 'vencida' && <Alert tone="blue">Tu sesión venció. Vuelve a ingresar para continuar.</Alert>}
 
         {rol === 'visitante' && correoPendiente ? (
           <CodigoCorreo
