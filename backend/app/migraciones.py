@@ -273,6 +273,42 @@ def _agregar_canal(engine: Engine) -> None:
             conn.execute(text(f"ALTER TABLE canales_registro CONVERT TO CHARACTER SET {charset} COLLATE {objetivo}"))
 
 
+def _agregar_email_contacto(engine: Engine) -> None:
+    """Correo de contacto público de la empresa (empieza vacío: el de acceso no se copia para no publicarlo)."""
+    columnas = {c["name"] for c in inspect(engine).get_columns("empresas")}
+    if "email_contacto" not in columnas:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE empresas ADD COLUMN email_contacto VARCHAR(150) NULL AFTER email"))
+
+
+# Palabras del nombre → rubro, solo para asignar uno a las ferias que existían antes del campo.
+_RUBRO_POR_NOMBRE = [
+    ("construccion", ("constru", "vivienda", "inmobili", "ferreter")),
+    ("gastronomia", ("gastro", "sabor", "comida", "aliment", "cafe", "café", "cacao")),
+    ("salud", ("salud", "bienestar", "medic", "médic", "farmac")),
+    ("educacion", ("educa", "universi", "beca", "academ", "académ")),
+    ("tecnologia", ("tecno", "software", "digital", "startup")),
+    ("moda", ("moda", "diseño", "diseno", "textil")),
+    ("turismo", ("turism", "viaje", "hotel")),
+    ("agro", ("agro", "agríc", "agric", "ganad", "campo")),
+]
+
+
+def _agregar_rubro_feria(engine: Engine) -> None:
+    """Rubro de la feria. Las que ya existían reciben uno según su nombre (se puede cambiar al editarla)."""
+    columnas = {c["name"] for c in inspect(engine).get_columns("ferias")}
+    if "rubro" in columnas:
+        return
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE ferias ADD COLUMN rubro VARCHAR(30) NOT NULL DEFAULT 'general' AFTER lugar"))
+        for rubro, palabras in _RUBRO_POR_NOMBRE:
+            for palabra in palabras:
+                conn.execute(
+                    text("UPDATE ferias SET rubro = :r WHERE rubro = 'general' AND LOWER(nombre) LIKE :p"),
+                    {"r": rubro, "p": f"%{palabra}%"},
+                )
+
+
 def _quitar_consultas_de_listas(engine: Engine) -> None:
     """Ver una lista de visitantes ya no se registra (llenaba el registro de actividad): borra las que quedaron.
     Las fichas de visitante abiertas («Abrió la ficha de …») se conservan."""
@@ -300,3 +336,5 @@ def migrar(engine: Engine) -> None:
     _cifrar_existentes(engine)
     _quitar_consultas_de_listas(engine)
     _agregar_canal(engine)
+    _agregar_email_contacto(engine)
+    _agregar_rubro_feria(engine)

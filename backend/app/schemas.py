@@ -145,6 +145,21 @@ class Sesion(CamelModel):
     # Solo cuando entra un vendedor de la empresa: ref_id sigue siendo la empresa y nombre, el de la empresa.
     usuario_id: str | None = None
     usuario_nombre: str | None = None
+    # Id de la sesión abierta (interno: no se envía al navegador).
+    sid: str | None = Field(default=None, exclude=True)
+    # Visitante: si confirmó su correo. Entrar solo con el código de la tarjeta permite ver la tarjeta, no editar ni
+    # borrar la cuenta. El personal siempre es true.
+    verificado: bool = True
+
+
+class MiCuentaOut(CamelModel):
+    """Datos de acceso de quien inició la sesión (personal: organizador, empresa o vendedor, superadmin)."""
+
+    nombre: str
+    email: str
+    # Desde cuándo está abierta esta sesión y cuántas más tiene abiertas en otros equipos.
+    sesion_desde: datetime | None = None
+    otras_sesiones: int = 0
 
 
 class LoginPassword(CamelModel):
@@ -201,10 +216,14 @@ class TokenOut(CamelModel):
 # ---------- Ferias ----------
 
 
+RubroFeria = Literal["general", "construccion", "gastronomia", "salud", "educacion", "tecnologia", "moda", "turismo", "agro"]
+
+
 class FeriaBase(CamelModel):
     nombre: str = Field(min_length=1, max_length=150)
     descripcion: str = Field(default="", max_length=5000)
     lugar: str = Field(default="", max_length=255)
+    rubro: RubroFeria = "general"
     portada: str | None = None
     portada_alt: str = Field(default="", max_length=200)
     fecha_inicio: date
@@ -229,6 +248,7 @@ class FeriaActualizar(CamelModel):
     nombre: str | None = Field(default=None, min_length=1, max_length=150)
     descripcion: str | None = Field(default=None, max_length=5000)
     lugar: str | None = Field(default=None, max_length=255)
+    rubro: RubroFeria | None = None
     # Enviar null (o "") quita la portada.
     portada: str | None = None
     portada_alt: str | None = Field(default=None, max_length=200)
@@ -333,7 +353,13 @@ class EstadisticasOut(CamelModel):
     total_leads: int = 0
     total_vistas: int = 0
     leads_por_calificacion: dict[str, int] = {}
-    ultimos_visitantes: list["VisitanteOut"] = []
+    # Para el resumen según el momento de la feria. Antes: si está lista. Durante: lo que pasa ahora.
+    fichas_completas: int = 0
+    empresas_con_acceso: int = 0
+    canales: int = 0
+    asistentes_hoy: int = 0
+    leads_ultima_hora: int = 0
+    ultimos_visitantes: list["UltimoVisitanteOut"] = []
 
 
 class RecordatorioOut(CamelModel):
@@ -392,6 +418,8 @@ class EmpresaBase(CamelModel):
     servicios: list[str] = []
     contacto_nombre: str = Field(default="", max_length=150)
     email: EmailStr = Field(max_length=150)
+    # Correo público de la ficha (opcional, distinto del de acceso).
+    email_contacto: EmailOpcional = ""
     telefono: str = Field(default="", max_length=40)
     sitio_web: SitioWeb = None
     stand: str = Field(default="", max_length=20)
@@ -414,12 +442,18 @@ class EmpresaActualizar(CamelModel):
     servicios: list[str] | None = None
     contacto_nombre: str | None = Field(default=None, max_length=150)
     email: EmailStr | None = Field(default=None, max_length=150)
+    email_contacto: str | None = Field(default=None, max_length=150)
     telefono: str | None = Field(default=None, max_length=40)
     sitio_web: SitioWeb = None
     stand: str | None = Field(default=None, max_length=20)
     logo: Imagen = None
     fotos: list[ImagenObligatoria] | None = Field(default=None, max_length=3)
     password: Password | None = None
+
+    @field_validator("email_contacto")
+    @classmethod
+    def _email_contacto(cls, v: str | None) -> str | None:
+        return None if v is None else _validar_email_opcional(v)
 
 
 class EmpresaOut(EmpresaBase):
@@ -525,6 +559,12 @@ class VisitanteOut(CamelModel):
         return v or ""
 
 
+class UltimoVisitanteOut(VisitanteOut):
+    """Visitante del resumen de la feria con la fecha en que se inscribió a ella."""
+
+    inscrito_en: Fecha | None = None
+
+
 class VisitanteFila(VisitanteOut):
     """Fila del listado paginado de visitantes de una feria."""
 
@@ -579,6 +619,56 @@ class LeadEstado(CamelModel):
     estado: EstadoLead
 
 
+class EmpresaFichaOut(CamelModel):
+    """Ficha pública de la empresa (QR del stand, directorio del visitante). Sin el correo de acceso ni el RUC."""
+
+    id: str
+    feria_id: str
+    nombre: str
+    rubro: str = ""
+    descripcion: str = ""
+    servicios: list[str] = []
+    contacto_nombre: str = ""
+    email_contacto: str | None = None
+    telefono: str = ""
+    sitio_web: str | None = None
+    stand: str = ""
+    logo: str | None = None
+    fotos: list[str] = []
+
+
+class EmpresaContactoOut(CamelModel):
+    """Empresa en el historial del visitante: datos públicos de contacto, sin el correo de acceso."""
+
+    id: str
+    feria_id: str
+    nombre: str
+    rubro: str = ""
+    stand: str = ""
+    email_contacto: str | None = None
+    telefono: str = ""
+    logo: str | None = None
+
+
+class LeadVisitanteOut(CamelModel):
+    """Lo que ve el visitante de un lead: qué empresa lo registró y cuándo. Nunca la nota, el estado ni la
+    calificación, que son el trabajo comercial interno de la empresa."""
+
+    id: str
+    empresa_id: str
+    visitante_id: str
+    creado_en: Fecha
+    empresa: EmpresaContactoOut | None = None
+
+
+class VistaVisitanteOut(CamelModel):
+    id: str
+    visitante_id: str
+    empresa_id: str
+    creado_en: Fecha
+    empresa: EmpresaContactoOut | None = None
+
+
 class EmpresaBreveOut(CamelModel):
     """Empresa dentro de un lead o una vista: sin fotos, descripción ni servicios (pesan y no se usan ahí)."""
 
@@ -611,6 +701,24 @@ class PaginaLeads(CamelModel):
     total_sin_filtros: int
     por_calificacion: dict[str, int]
     # Empresas con leads, para el filtro del organizador.
+    empresas: list[EmpresaOpcion]
+
+
+class VisitanteConLeads(CamelModel):
+    """Un visitante con todos sus leads en la feria (una fila por visitante en la vista del organizador)."""
+
+    visitante: "VisitanteOut"
+    leads: list[LeadDetalleOut]
+    ultimo: Fecha
+
+
+class PaginaLeadsPorVisitante(CamelModel):
+    items: list[VisitanteConLeads]
+    total: int
+    pagina: int
+    por_pagina: int
+    total_sin_filtros: int
+    por_calificacion: dict[str, int]
     empresas: list[EmpresaOpcion]
 
 
@@ -806,6 +914,11 @@ class ResumenAdmin(CamelModel):
     ferias_activas: int
     empresas: int
     inscripciones: int
+    # Contexto de las tarjetas: «2 en curso · 4 próximas», «en 8 ferias», «300 visitantes distintos».
+    ferias_en_curso: int = 0
+    ferias_proximas: int = 0
+    ferias_total: int = 0
+    visitantes: int = 0
     # Suma del precio mensual de las cuentas con el plan vigente (activas y por vencer).
     ingreso_mensual: float = 0
     solicitudes_pendientes: int = 0
@@ -948,6 +1061,69 @@ class SolicitudRechazar(CamelModel):
     motivo: str = Field(min_length=5, max_length=500)
 
 
+def _validar_red(v: object) -> str:
+    """Enlace a una red social o sitio: vacío o https://… (nunca javascript:)."""
+    t = str(v or "").strip()
+    if t and not re.fullmatch(r"https://[^\s<>\"']+\.[^\s<>\"']+", t):
+        raise ValueError("El enlace debe empezar con https://")
+    return t
+
+
+Red = Annotated[str, BeforeValidator(_validar_red)]
+
+
+class DatosContacto(CamelModel):
+    """Datos de contacto comercial que se muestran en la web (los edita el Super Administrador)."""
+
+    whatsapp: Telefono = ""
+    email: EmailOpcional = ""
+    horario: str = Field(default="", max_length=120)
+    ciudad: str = Field(default="", max_length=100)
+    instagram: Red = ""
+    facebook: Red = ""
+    linkedin: Red = ""
+    tiktok: Red = ""
+
+
+ASUNTOS_CONTACTO = {"demo": "Quiero una demostración", "planes": "Planes y precios", "soporte": "Soporte", "otro": "Otro"}
+
+
+class ContactoCrear(CamelModel):
+    nombre: str = Field(min_length=2, max_length=150)
+    email: EmailStr = Field(max_length=150)
+    telefono: Telefono = ""
+    empresa: str = Field(default="", max_length=150)
+    asunto: Literal["demo", "planes", "soporte", "otro"] = "otro"
+    mensaje: str = Field(min_length=10, max_length=2000)
+    acepta_politica: bool = False
+    # Campo trampa (oculto): una persona lo deja vacío.
+    empresa_web: str = Field(default="", max_length=200)
+
+
+class MensajeContactoOut(CamelModel):
+    id: str
+    nombre: str
+    email: str
+    telefono: str = ""
+    empresa: str = ""
+    asunto: str
+    mensaje: str
+    creado_en: Fecha
+    leido_en: Fecha | None = None
+
+
+class PaginaMensajes(CamelModel):
+    items: list[MensajeContactoOut]
+    total: int
+    pagina: int
+    por_pagina: int
+    sin_leer: int = 0
+
+
+class MensajeLeido(CamelModel):
+    leido: bool
+
+
 class DatosTransferencia(CamelModel):
     """Cuenta bancaria donde los clientes transfieren (la edita el Super Administrador)."""
 
@@ -1039,3 +1215,4 @@ class PaginaAceptaciones(CamelModel):
 
 
 EstadisticasOut.model_rebuild()
+VisitanteConLeads.model_rebuild()

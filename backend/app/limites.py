@@ -192,6 +192,20 @@ def registrar_intento(request: Request, nombre: str, maximo: int, ventana: int) 
         )
 
 
+def limitar_clave(clave: str, maximo: int, ventana: int) -> None:
+    """Como `registrar_intento`, pero por una clave propia (p. ej. un correo) en lugar de la IP: en una feria cientos
+    de personas comparten el wifi del lugar, así que un límite solo por IP bloquearía a todos."""
+    if not settings.limites_activos:
+        return
+    ok, espera = _con_respaldo(lambda a: a.contar(f"clave:{clave}", ventana, maximo))
+    if not ok:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            f"Demasiados intentos. Vuelve a intentarlo en {_texto_minutos(espera)}.",
+            headers={"Retry-After": str(espera)},
+        )
+
+
 def limite(nombre: str, maximo: int, ventana: int):
     """Dependencia de FastAPI: `dependencies=[Depends(limite("login", 10, 300))]`."""
 

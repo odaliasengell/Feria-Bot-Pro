@@ -49,6 +49,33 @@ def registrar_actividad(
     )
 
 
+def registrar_acceso(
+    db: Session,
+    *,
+    rol: str,
+    actor_id: str,
+    actor_nombre: str,
+    accion: str,
+    descripcion: str,
+    request: Request | None = None,
+) -> None:
+    """Ingresos, intentos fallidos, bloqueos, cierres de sesión y cambios de contraseña o correo (auth.*)."""
+    db.add(
+        Auditoria(
+            id=uid("aud-"),
+            actor_rol=rol[:20],
+            actor_id=(actor_id or "")[:40],
+            actor_nombre=(actor_nombre or "")[:150],
+            accion=accion,
+            descripcion=descripcion[:500],
+            entidad="cuenta",
+            entidad_id=(actor_id or "")[:40],
+            ip=ip_de(request),
+            creado_en=ahora(),
+        )
+    )
+
+
 def registrar_aceptacion(
     db: Session,
     *,

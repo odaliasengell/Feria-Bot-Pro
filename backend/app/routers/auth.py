@@ -1,12 +1,12 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 
 from ..config import settings
 from ..database import DB
-from ..limites import exigir_cuenta_libre, limite, registrar_exito, registrar_fallo
-from ..models import Empresa, Organizador, SuperAdmin, UsuarioEmpresa, Visitante
+from ..limites import exigir_cuenta_libre, limitar_clave, limite, registrar_exito, registrar_fallo
+from ..models import Empresa, Organizador, SesionAbierta, SuperAdmin, UsuarioEmpresa, Visitante
 from ..schemas import (
     CambiarCorreo,
     CambiarPassword,
@@ -15,12 +15,15 @@ from ..schemas import (
     LoginPassword,
     LoginVisitante,
     LoginVisitanteCorreo,
+    MiCuentaOut,
     RecuperarCambiar,
     RecuperarEnviar,
     Sesion,
     TokenOut,
 )
-from ..security import crear_token, hash_password, requiere, verificar_password
+from ..registros import registrar_acceso
+from ..security import hash_password, requiere, verificar_password
+from ..sesiones import abiertas, abrir, cerrar, cerrar_todas, cuenta_de, renovar
 from ..verificacion import crear_y_enviar, verificar
 from .empresas import correo_libre
 from .visitantes import buscar_por_codigo_o_email
@@ -29,10 +32,28 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 CREDENCIALES_INVALIDAS = "Correo o contraseña incorrectos."
 
+# Hash de una contraseña cualquiera: si el correo no existe se compara igual contra él, para que la respuesta tarde
+# lo mismo que con un correo registrado (si no, midiendo el tiempo se sabría qué cuentas existen).
+_HASH_FICTICIO = hash_password("feriabot-ficticio-0000")
 
-def _fallo_login(clave: str) -> HTTPException:
-    """Cuenta el intento fallido de esa cuenta y arma el mensaje (avisa cuando quedan pocos intentos)."""
+
+def _password_correcta(password: str, password_hash: str | None) -> bool:
+    if not password_hash:
+        verificar_password(password, _HASH_FICTICIO)
+        return False
+    return verificar_password(password, password_hash)
+
+
+def _fallo_login(db: DB, clave: str, rol: str, email: str, request: Request) -> HTTPException:
+    """Cuenta el intento fallido de esa cuenta, lo deja en el registro y arma el mensaje (avisa cuando quedan pocos
+    intentos)."""
     quedan = registrar_fallo(clave)
+    registrar_acceso(
+        db, rol=rol, actor_id="", actor_nombre=email, request=request,
+        accion="auth.bloqueado" if quedan == 0 else "auth.fallido",
+        descripcion=f"Ingreso bloqueado 15 min por intentos fallidos ({email})" if quedan == 0 else f"Contraseña incorrecta o cuenta inexistente ({email})",
+    )
+    db.commit()
     if quedan == 0:
         return HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
@@ -48,8 +69,15 @@ def _fallo_login(clave: str) -> HTTPException:
     return HTTPException(status.HTTP_401_UNAUTHORIZED, CREDENCIALES_INVALIDAS)
 
 
-def _token(sesion: Sesion) -> TokenOut:
-    return TokenOut(token=crear_token(sesion), session=sesion)
+def _ingresar(db: DB, sesion: Sesion, request: Request, email: str = "") -> TokenOut:
+    """Abre la sesión. Los ingresos del personal quedan en el registro (los de visitantes no: serían miles)."""
+    if sesion.role != "visitante":
+        registrar_acceso(
+            db, rol=sesion.role, actor_id=sesion.usuario_id or sesion.ref_id or "", request=request,
+            actor_nombre=sesion.usuario_nombre or sesion.nombre, accion="auth.ingreso",
+            descripcion=f"Inició sesión{f' ({email})' if email else ''}",
+        )
+    return abrir(db, sesion)
 
 
 Cuenta = Empresa | Organizador | UsuarioEmpresa | SuperAdmin
@@ -73,37 +101,43 @@ def _sesion_de(cuenta: Cuenta) -> Sesion:
     return Sesion(role=role, ref_id=cuenta.id, nombre=cuenta.nombre)
 
 
-# Inicios de sesión: 10 intentos cada 5 minutos por IP; códigos por correo: 5 cada 10 minutos.
-LIMITE_LOGIN = [Depends(limite("login", 10, 300))]
-LIMITE_CODIGOS = [Depends(limite("codigos", 5, 600))]
+# Límites por IP pensados para una feria, donde cientos de personas comparten el wifi del lugar (la misma IP): son
+# holgados y el freno real va por cuenta (5 contraseñas incorrectas bloquean esa cuenta 15 min) o por correo.
+LIMITE_LOGIN = [Depends(limite("login", 30, 300))]
+LIMITE_VISITANTE = [Depends(limite("login-visitante", 150, 300))]
+LIMITE_CODIGOS = [Depends(limite("codigos", 60, 600))]
+# Por correo: 3 códigos cada 10 minutos (además de la espera de 60 s entre reenvíos).
+CODIGOS_POR_CORREO = (3, 600)
 SPAM = "No se pudo completar la solicitud."
 
 
 @router.post("/organizador", response_model=TokenOut, dependencies=LIMITE_LOGIN)
-def login_organizador(data: LoginPassword, db: DB):
-    clave = f"organizador:{data.email.lower()}"
+def login_organizador(data: LoginPassword, db: DB, request: Request):
+    email = data.email.lower()
+    clave = f"organizador:{email}"
     exigir_cuenta_libre(clave)
-    org = db.scalar(select(Organizador).where(Organizador.email == data.email.lower()))
-    if not org or not org.password_hash or not verificar_password(data.password, org.password_hash):
-        raise _fallo_login(clave)
+    org = db.scalar(select(Organizador).where(Organizador.email == email))
+    if not _password_correcta(data.password, org.password_hash if org else None):
+        raise _fallo_login(db, clave, "organizador", email, request)
     registrar_exito(clave)
-    return _token(_sesion_de(org))
+    return _ingresar(db, _sesion_de(org), request, email)
 
 
 @router.post("/superadmin", response_model=TokenOut, dependencies=LIMITE_LOGIN)
-def login_superadmin(data: LoginPassword, db: DB):
+def login_superadmin(data: LoginPassword, db: DB, request: Request):
     """Ingreso del equipo de FeriaBot Pro (Super Administrador)."""
-    clave = f"superadmin:{data.email.lower()}"
+    email = data.email.lower()
+    clave = f"superadmin:{email}"
     exigir_cuenta_libre(clave)
-    sa = db.scalar(select(SuperAdmin).where(SuperAdmin.email == data.email.lower()))
-    if not sa or not verificar_password(data.password, sa.password_hash):
-        raise _fallo_login(clave)
+    sa = db.scalar(select(SuperAdmin).where(SuperAdmin.email == email))
+    if not _password_correcta(data.password, sa.password_hash if sa else None):
+        raise _fallo_login(db, clave, "superadmin", email, request)
     registrar_exito(clave)
-    return _token(_sesion_de(sa))
+    return _ingresar(db, _sesion_de(sa), request, email)
 
 
 @router.post("/empresa", response_model=TokenOut, dependencies=LIMITE_LOGIN)
-def login_empresa(data: LoginPassword, db: DB):
+def login_empresa(data: LoginPassword, db: DB, request: Request):
     """La empresa con su correo principal o uno de sus vendedores con el suyo."""
     email = data.email.lower()
     clave = f"empresa:{email}"
@@ -116,13 +150,13 @@ def login_empresa(data: LoginPassword, db: DB):
             status.HTTP_401_UNAUTHORIZED,
             "Tu empresa aún no tiene contraseña. Pídela a la organización de la feria.",
         )
-    if not cuenta or not verificar_password(data.password, cuenta.password_hash):
-        raise _fallo_login(clave)
+    if not _password_correcta(data.password, cuenta.password_hash if cuenta else None):
+        raise _fallo_login(db, clave, "empresa", email, request)
     registrar_exito(clave)
-    return _token(_sesion_de(cuenta))
+    return _ingresar(db, _sesion_de(cuenta), request, email)
 
 
-@router.post("/visitante", response_model=TokenOut, dependencies=LIMITE_LOGIN)
+@router.post("/visitante", response_model=TokenOut, dependencies=LIMITE_VISITANTE)
 def login_visitante(data: LoginVisitante, db: DB):
     """Ingreso con el código de la tarjeta o el contenido del QR. Con correo se usa /auth/visitante/correo."""
     if "@" in data.codigo:
@@ -133,7 +167,9 @@ def login_visitante(data: LoginVisitante, db: DB):
             status.HTTP_401_UNAUTHORIZED,
             "No encontramos ese código. ¿Ya te registraste?",
         )
-    return _token(Sesion(role="visitante", ref_id=v.id, nombre=v.nombre))
+    # Con solo el código (impreso en la tarjeta) se ve la tarjeta; editar o borrar la cuenta pide confirmar el correo.
+    # Si el visitante no dio correo no hay otro factor posible: su código basta.
+    return abrir(db, Sesion(role="visitante", ref_id=v.id, nombre=v.nombre, verificado=not v.email))
 
 
 @router.post("/enviar-codigo", response_model=EnviarCodigoOut, dependencies=LIMITE_CODIGOS)
@@ -142,6 +178,7 @@ def enviar_codigo(data: EnviarCodigo, db: DB):
     if data.empresa_web.strip():
         raise HTTPException(status.HTTP_400_BAD_REQUEST, SPAM)
     email = data.email.lower()
+    limitar_clave(f"codigo:{email}", *CODIGOS_POR_CORREO)
     existe = db.scalar(select(Visitante.id).where(Visitante.email == email)) is not None
     if data.proposito == "registro" and existe:
         raise HTTPException(status.HTTP_409_CONFLICT, "Ya tienes una cuenta con ese correo. Ingresa con tu correo para inscribirte a esta feria.")
@@ -151,7 +188,7 @@ def enviar_codigo(data: EnviarCodigo, db: DB):
     return EnviarCodigoOut(email=email, minutos=settings.codigo_minutos)
 
 
-@router.post("/visitante/correo", response_model=TokenOut, dependencies=LIMITE_LOGIN)
+@router.post("/visitante/correo", response_model=TokenOut, dependencies=LIMITE_VISITANTE)
 def login_visitante_correo(data: LoginVisitanteCorreo, db: DB):
     email = data.email.lower()
     v = db.scalar(select(Visitante).where(Visitante.email == email))
@@ -159,7 +196,8 @@ def login_visitante_correo(data: LoginVisitanteCorreo, db: DB):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No hay un visitante registrado con ese correo.")
     verificar(db, email, "ingreso", data.codigo)
     db.commit()
-    return _token(Sesion(role="visitante", ref_id=v.id, nombre=v.nombre))
+    # Confirmó su correo: puede editar y borrar su cuenta.
+    return abrir(db, Sesion(role="visitante", ref_id=v.id, nombre=v.nombre, verificado=True))
 
 
 def _cuenta_con_password(db: DB, role: str, email: str) -> Cuenta | None:
@@ -176,6 +214,7 @@ def _cuenta_con_password(db: DB, role: str, email: str) -> Cuenta | None:
 def recuperar_enviar_codigo(data: RecuperarEnviar, db: DB):
     """Olvidé mi contraseña (empresa u organizador): envía un código al correo de la cuenta."""
     email = data.email.lower()
+    limitar_clave(f"recuperar:{email}", *CODIGOS_POR_CORREO)
     if _cuenta_con_password(db, data.role, email):
         crear_y_enviar(db, email, f"recuperar_{data.role}")
     # Misma respuesta exista o no la cuenta, para no revelar qué correos están registrados.
@@ -183,16 +222,21 @@ def recuperar_enviar_codigo(data: RecuperarEnviar, db: DB):
 
 
 @router.post("/recuperar/cambiar", response_model=TokenOut, dependencies=LIMITE_LOGIN)
-def recuperar_cambiar(data: RecuperarCambiar, db: DB):
-    """Cambia la contraseña con el código recibido e inicia sesión."""
+def recuperar_cambiar(data: RecuperarCambiar, db: DB, request: Request):
+    """Cambia la contraseña con el código recibido e inicia sesión. Cierra las demás sesiones de la cuenta."""
     email = data.email.lower()
     cuenta = _cuenta_con_password(db, data.role, email)
     if not cuenta:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "El código venció o no existe. Pide uno nuevo.")
     verificar(db, email, f"recuperar_{data.role}", data.codigo)
     cuenta.password_hash = hash_password(data.password)
-    db.commit()
-    return _token(_sesion_de(cuenta))
+    sesion = _sesion_de(cuenta)
+    cerrar_todas(db, cuenta_de(sesion))
+    registrar_acceso(
+        db, rol=sesion.role, actor_id=sesion.usuario_id or sesion.ref_id or "", actor_nombre=sesion.usuario_nombre or sesion.nombre,
+        accion="auth.recuperar", descripcion=f"Restableció su contraseña con un código enviado a {email}", request=request,
+    )
+    return abrir(db, sesion)
 
 
 # ---------- Cuenta propia del organizador o la empresa ----------
@@ -218,19 +262,25 @@ def _confirmar_password(cuenta: Cuenta, password: str) -> None:
 
 
 @router.post("/cambiar-password", status_code=status.HTTP_204_NO_CONTENT)
-def cambiar_password(data: CambiarPassword, db: DB, sesion: SesionConPassword):
-    """El organizador o la empresa cambia su contraseña confirmando la actual."""
+def cambiar_password(data: CambiarPassword, db: DB, sesion: SesionConPassword, request: Request):
+    """El organizador o la empresa cambia su contraseña confirmando la actual. Las demás sesiones abiertas de la
+    cuenta (otros equipos) se cierran; esta sigue."""
     cuenta = _cuenta_de_sesion(db, sesion)
     _confirmar_password(cuenta, data.password_actual)
     if data.password_nueva == data.password_actual:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "La nueva contraseña debe ser distinta de la actual.")
     cuenta.password_hash = hash_password(data.password_nueva)
+    cerrar_todas(db, cuenta_de(sesion), excepto=sesion.sid)
+    registrar_acceso(
+        db, rol=sesion.role, actor_id=sesion.usuario_id or sesion.ref_id or "", actor_nombre=sesion.usuario_nombre or sesion.nombre,
+        accion="auth.password", descripcion="Cambió su contraseña (se cerraron sus otras sesiones)", request=request,
+    )
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/cambiar-correo", response_model=TokenOut)
-def cambiar_correo(data: CambiarCorreo, db: DB, sesion: SesionConPassword):
+def cambiar_correo(data: CambiarCorreo, db: DB, sesion: SesionConPassword, request: Request):
     """El organizador o la empresa cambia el correo con el que ingresa, confirmando su contraseña."""
     cuenta = _cuenta_de_sesion(db, sesion)
     _confirmar_password(cuenta, data.password)
@@ -248,11 +298,64 @@ def cambiar_correo(data: CambiarCorreo, db: DB, sesion: SesionConPassword):
                 excepto_empresa=cuenta.id if isinstance(cuenta, Empresa) else None,
                 excepto_usuario=cuenta.id if isinstance(cuenta, UsuarioEmpresa) else None,
             )
+        anterior = cuenta.email
         cuenta.email = email
+        registrar_acceso(
+            db, rol=sesion.role, actor_id=sesion.usuario_id or sesion.ref_id or "", actor_nombre=sesion.usuario_nombre or sesion.nombre,
+            accion="auth.correo", descripcion=f"Cambió su correo de acceso de {anterior} a {email}", request=request,
+        )
         db.commit()
-    return _token(_sesion_de(cuenta))
+    # Sigue la misma sesión con el nombre actualizado.
+    return renovar(db, _sesion_de(cuenta).model_copy(update={"sid": sesion.sid}))
+
+
+@router.get("/cuenta", response_model=MiCuentaOut)
+def mi_cuenta(db: DB, sesion: SesionConPassword):
+    """Correo de ingreso y sesiones abiertas de quien está conectado (para su página de perfil)."""
+    cuenta = _cuenta_de_sesion(db, sesion)
+    actual = db.get(SesionAbierta, sesion.sid) if sesion.sid else None
+    total = abiertas(db, cuenta_de(sesion))
+    return MiCuentaOut(
+        nombre=sesion.usuario_nombre or cuenta.nombre,
+        email=cuenta.email or "",
+        sesion_desde=actual.creado_en if actual else None,
+        otras_sesiones=max(total - (1 if actual and actual.cerrada_en is None else 0), 0),
+    )
+
+
+@router.post("/cerrar-otras", status_code=status.HTTP_204_NO_CONTENT)
+def cerrar_otras(db: DB, sesion: SesionConPassword, request: Request):
+    """Cierra la cuenta en los demás equipos (p. ej. un computador prestado); esta sesión sigue abierta."""
+    cerrar_todas(db, cuenta_de(sesion), excepto=sesion.sid)
+    registrar_acceso(
+        db, rol=sesion.role, actor_id=sesion.usuario_id or sesion.ref_id or "", actor_nombre=sesion.usuario_nombre or sesion.nombre,
+        accion="auth.salida", descripcion="Cerró su sesión en los demás equipos", request=request,
+    )
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/me", response_model=Sesion)
 def yo(sesion: Annotated[Sesion, Depends(requiere())]):
     return sesion
+
+
+@router.post("/renovar", response_model=TokenOut)
+def renovar_sesion(db: DB, sesion: Annotated[Sesion, Depends(requiere())]):
+    """El navegador la llama mientras la persona está activa: alarga la sesión y entrega un token nuevo."""
+    return renovar(db, sesion)
+
+
+@router.post("/salir", status_code=status.HTTP_204_NO_CONTENT)
+def salir(db: DB, sesion: Annotated[Sesion, Depends(requiere())], request: Request, motivo: str = ""):
+    """Cierra la sesión: el token deja de servir aunque alguien lo haya copiado. `motivo=inactividad` si la cerró el
+    aviso por inactividad."""
+    cerrar(db, sesion.sid)
+    if sesion.role != "visitante":
+        registrar_acceso(
+            db, rol=sesion.role, actor_id=sesion.usuario_id or sesion.ref_id or "", actor_nombre=sesion.usuario_nombre or sesion.nombre,
+            accion="auth.salida", request=request,
+            descripcion="Sesión cerrada por inactividad" if motivo == "inactividad" else "Cerró sesión",
+        )
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

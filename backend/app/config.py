@@ -9,13 +9,18 @@ class Settings(BaseSettings):
     db_ssl_ca: str = ""
 
     jwt_secret: str = "cambia-esta-clave"
+    # Visitante: duración fija de su sesión (muestra su tarjeta en la feria, a veces sin conexión).
     jwt_expire_minutes: int = 60 * 12
+    # Personal (organizador, empresa, Super Administrador): la sesión se cierra tras estos minutos SIN actividad. El
+    # navegador avisa 2 minutos antes y renueva la sesión mientras se usa (POST /auth/renovar).
+    inactividad_minutos: int = 30
+    inactividad_minutos_superadmin: int = 15
 
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
     admin_email: str = "admin@feriabot.com"
     admin_password: str = "admin123"
-    admin_nombre: str = "Organización"
+    admin_nombre: str = "Eventos Demo"
 
     # Super Administrador inicial (FeriaBot Pro): se crea al arrancar si no hay ninguno.
     superadmin_email: str = "superadmin@feriabot.com"

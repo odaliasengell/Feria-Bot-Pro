@@ -7,7 +7,10 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .config import settings
+from .database import DB
+from .models import SesionAbierta
 from .schemas import Role, Sesion
+from .utils import ahora
 
 ALGORITMO = "HS256"
 _bearer = HTTPBearer(auto_error=False)
@@ -21,6 +24,18 @@ def verificar_password(password: str, password_hash: str) -> bool:
     return bcrypt.checkpw(password.encode(), password_hash.encode())
 
 
+SESION_VENCIDA = "Sesión inválida o vencida. Vuelve a ingresar."
+
+
+def minutos_de_sesion(role: str) -> int:
+    """El personal: minutos de inactividad (más 5 de margen para que el aviso del navegador llegue primero). El
+    visitante: duración fija."""
+    if role == "visitante":
+        return settings.jwt_expire_minutes
+    base = settings.inactividad_minutos_superadmin if role == "superadmin" else settings.inactividad_minutos
+    return base + 5
+
+
 def crear_token(sesion: Sesion) -> str:
     payload = {
         "sub": sesion.ref_id,
@@ -28,27 +43,42 @@ def crear_token(sesion: Sesion) -> str:
         "nombre": sesion.nombre,
         "uid": sesion.usuario_id,
         "unombre": sesion.usuario_nombre,
-        "exp": datetime.now(timezone.utc) + timedelta(minutes=settings.jwt_expire_minutes),
+        "sid": sesion.sid,
+        "ver": sesion.verificado,
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=minutos_de_sesion(sesion.role)),
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm=ALGORITMO)
 
 
-def sesion_opcional(
-    cred: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
-) -> Sesion | None:
-    if cred is None:
-        return None
+def leer_token(token: str) -> Sesion:
+    """Firma, vencimiento y contenido del token (sin mirar la base). 401 si algo no cuadra."""
     try:
-        p = jwt.decode(cred.credentials, settings.jwt_secret, algorithms=[ALGORITMO])
+        p = jwt.decode(token, settings.jwt_secret, algorithms=[ALGORITMO], options={"require": ["exp", "sid"]})
         return Sesion(
             role=p["role"],
             ref_id=p.get("sub"),
             nombre=p.get("nombre", ""),
             usuario_id=p.get("uid"),
             usuario_nombre=p.get("unombre"),
+            sid=p["sid"],
+            verificado=bool(p.get("ver", True)),
         )
     except (jwt.PyJWTError, KeyError, ValueError):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sesión inválida o vencida. Vuelve a ingresar.")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, SESION_VENCIDA)
+
+
+def sesion_opcional(
+    cred: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    db: DB,
+) -> Sesion | None:
+    if cred is None:
+        return None
+    sesion = leer_token(cred.credentials)
+    # Aunque la firma sea válida, la sesión tiene que seguir abierta (no cerrada al salir o al cambiar la contraseña).
+    fila = db.get(SesionAbierta, sesion.sid)
+    if fila is None or fila.cerrada_en is not None or fila.expira_en < ahora():
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, SESION_VENCIDA)
+    return sesion
 
 
 def requiere(*roles: Role):

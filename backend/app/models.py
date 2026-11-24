@@ -81,6 +81,8 @@ class Feria(Base):
     nombre: Mapped[str] = mapped_column(String(150))
     descripcion: Mapped[str] = mapped_column(Text)
     lugar: Mapped[str] = mapped_column(String(255), default="")
+    # Sector de la feria (construccion, gastronomia, salud…): da el color y el ícono de la portada generada.
+    rubro: Mapped[str] = mapped_column(String(30), default="general")
     # Imagen de portada opcional (data URL JPEG/PNG/WebP o URL https) y su texto alternativo.
     portada: Mapped[str | None] = mapped_column(LONGTEXT)
     portada_alt: Mapped[str] = mapped_column(String(200), default="", server_default="")
@@ -125,6 +127,9 @@ class Empresa(Base):
     servicios: Mapped[list[str]] = mapped_column(JSON)
     contacto_nombre: Mapped[str] = mapped_column(String(150), default="")
     email: Mapped[str] = mapped_column(String(150), unique=True)
+    # Correo que se muestra en la ficha pública. El de acceso (`email`) nunca se publica: sería la lista de usuarios
+    # para probar contraseñas. Vacío = la ficha no muestra correo.
+    email_contacto: Mapped[str | None] = mapped_column(String(150))
     telefono: Mapped[str] = mapped_column(TextoCifrado, default="")
     sitio_web: Mapped[str | None] = mapped_column(String(255))
     stand: Mapped[str] = mapped_column(String(20), default="")
@@ -304,6 +309,38 @@ class SolicitudPlan(Base):
     organizador_id: Mapped[str | None] = mapped_column(String(40))
     politica_aceptada_en: Mapped[datetime] = mapped_column(Fecha, default=ahora)
     creado_en: Mapped[datetime] = mapped_column(Fecha, default=ahora, index=True)
+
+
+class MensajeContacto(Base):
+    """Mensaje del formulario de Contacto de la web (lo revisa el Super Administrador en «Mensajes»)."""
+
+    __tablename__ = "mensajes_contacto"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(150))
+    email: Mapped[str] = mapped_column(String(150))
+    telefono: Mapped[str] = mapped_column(TextoCifrado, default="")
+    empresa: Mapped[str] = mapped_column(String(150), default="")
+    # demo | planes | soporte | otro
+    asunto: Mapped[str] = mapped_column(String(20))
+    mensaje: Mapped[str] = mapped_column(Text)
+    ip: Mapped[str] = mapped_column(TextoCifrado, default="")
+    creado_en: Mapped[datetime] = mapped_column(Fecha, default=ahora, index=True)
+    leido_en: Mapped[datetime | None] = mapped_column(Fecha)
+
+
+class SesionAbierta(Base):
+    """Cada inicio de sesión. El token lleva su id (`sid`): al cerrar sesión, cambiar la contraseña o vencer por
+    inactividad la fila queda cerrada y el token deja de servir aunque su firma siga siendo válida."""
+
+    __tablename__ = "sesiones"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    # «organizador:<id>», «empresa:<id>», «vendedor:<id>», «superadmin:<id>» o «visitante:<id>».
+    cuenta: Mapped[str] = mapped_column(String(80), index=True)
+    creado_en: Mapped[datetime] = mapped_column(Fecha, default=ahora)
+    expira_en: Mapped[datetime] = mapped_column(Fecha, index=True)
+    cerrada_en: Mapped[datetime | None] = mapped_column(Fecha)
 
 
 class Auditoria(Base):
