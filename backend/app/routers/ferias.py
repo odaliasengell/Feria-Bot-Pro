@@ -184,6 +184,18 @@ def _con_totales(db: Session, ferias: list[Feria]) -> list[FeriaOut]:
 # ---------- Ferias ----------
 
 
+def _publica(f: FeriaOut) -> FeriaOut:
+    """Lo que ve cualquiera: sin el límite del plan, el aforo ni cuándo se envió el recordatorio (datos internos del
+    organizador). `llena` sí se mantiene: es lo que la página pública necesita."""
+    return f.model_copy(update={"limite_plan": None, "aforo": None, "recordatorio_enviado_en": None})
+
+
+def _gestiona(sesion: Sesion | None, feria: Feria) -> bool:
+    return sesion is not None and (
+        sesion.role == "superadmin" or (sesion.role == "organizador" and feria.organizador_id == sesion.ref_id)
+    )
+
+
 @router.get("/ferias", response_model=list[FeriaOut])
 def listar_ferias(
     db: DB,
@@ -206,18 +218,21 @@ def listar_ferias(
         ferias = [f for f in ferias if f.abierta]
     if estado:
         ferias = [f for f in ferias if f.estado == estado]
-    return _con_totales(db, list(ferias))
+    salida = _con_totales(db, list(ferias))
+    return salida if mias else [_publica(f) for f in salida]
 
 
 @router.get("/ferias/{feria_id}", response_model=FeriaOut)
-def obtener(feria_id: str, db: DB):
-    return _con_totales(db, [obtener_feria(db, feria_id)])[0]
+def obtener(feria_id: str, db: DB, sesion: Annotated[Sesion | None, Depends(sesion_opcional)]):
+    feria = obtener_feria(db, feria_id)
+    salida = _con_totales(db, [feria])[0]
+    return salida if _gestiona(sesion, feria) else _publica(salida)
 
 
 @router.get("/ferias/{feria_id}/publica", response_model=FeriaPublicaOut)
 def obtener_publica(feria_id: str, db: DB):
     """Detalle público de la feria con sus empresas (logo, nombre, rubro y stand; sin datos de contacto)."""
-    feria = _con_totales(db, [obtener_feria(db, feria_id)])[0]
+    feria = _publica(_con_totales(db, [obtener_feria(db, feria_id)])[0])
     empresas = db.scalars(select(Empresa).where(Empresa.feria_id == feria_id).order_by(Empresa.stand, Empresa.nombre)).all()
     return FeriaPublicaOut(
         **feria.model_dump(), empresas=[EmpresaPublicaOut.model_validate(e) for e in empresas]
@@ -288,6 +303,7 @@ def duplicar(feria_id: str, data: FeriaDuplicar, db: DB, sesion: SesionOrganizad
         nombre=data.nombre.strip(),
         descripcion=origen.descripcion,
         lugar=origen.lugar,
+        rubro=origen.rubro,
         portada=origen.portada,
         portada_alt=origen.portada_alt,
         # Si el plan bajó desde la edición anterior, el aforo copiado no puede pasarse del límite actual.

@@ -6,7 +6,7 @@ from sqlalchemy.orm import selectinload
 
 from ..database import DB
 from ..models import Empresa, VistaFicha
-from ..schemas import Sesion, VistaDetalleOut, VistaOut, VistaRegistrar
+from ..schemas import Sesion, VistaDetalleOut, VistaOut, VistaRegistrar, VistaVisitanteOut
 from ..security import requiere, solo_propio
 from ..utils import ahora, uid
 from .empresas import empresa_de
@@ -43,7 +43,7 @@ def registrar(
     return vista
 
 
-@router.get("", response_model=list[VistaDetalleOut])
+@router.get("", response_model=None, responses={200: {"model": list[VistaDetalleOut]}})
 def listar(
     db: DB,
     sesion: Annotated[Sesion, Depends(requiere())],
@@ -65,4 +65,7 @@ def listar(
         q = q.where(VistaFicha.empresa_id.in_(select(Empresa.id).where(Empresa.feria_id == feria_id)))
     if sesion.role == "organizador":
         q = q.where(VistaFicha.empresa_id.in_(select(Empresa.id).where(Empresa.feria_id.in_(ids_ferias_de(sesion.ref_id)))))
-    return db.scalars(q).all()
+    vistas = db.scalars(q).all()
+    if sesion.role == "visitante":
+        return [VistaVisitanteOut.model_validate(v) for v in vistas]
+    return [VistaDetalleOut.model_validate(v) for v in vistas]

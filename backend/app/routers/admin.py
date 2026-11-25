@@ -12,6 +12,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..sesiones import cerrar_todas
 from ..correo import enviar_acceso_organizador, enviar_sin_fallar
 from ..database import DB
 from ..models import AceptacionPolitica, Auditoria, Empresa, Feria, Inscripcion, Lead, Organizador, Plan, SolicitudPlan, SuperAdmin, Visitante
@@ -181,6 +182,12 @@ def resumen(db: DB, _: SesionSuper):
         ferias_activas=db.scalar(select(func.count()).select_from(Feria).where(Feria.fecha_fin >= date.today())) or 0,
         empresas=db.scalar(select(func.count()).select_from(Empresa)) or 0,
         inscripciones=db.scalar(select(func.count()).select_from(Inscripcion)) or 0,
+        ferias_en_curso=db.scalar(
+            select(func.count()).select_from(Feria).where(Feria.fecha_inicio <= date.today(), Feria.fecha_fin >= date.today())
+        ) or 0,
+        ferias_proximas=db.scalar(select(func.count()).select_from(Feria).where(Feria.fecha_inicio > date.today())) or 0,
+        ferias_total=db.scalar(select(func.count()).select_from(Feria)) or 0,
+        visitantes=db.scalar(select(func.count()).select_from(Visitante)) or 0,
         por_vencer=[_out(o) for o in orgs if estado_cuenta(o) in ("por_vencer", "vencida")][:10],
     )
 
@@ -244,6 +251,9 @@ def actualizar_organizador(organizador_id: str, cambios: OrganizadorActualizar, 
     campos = sorted(datos) + (["contraseña"] if password else [])
     accion = "organizador.suspender" if datos.get("activo") is False else "organizador.reactivar" if datos.get("activo") is True and len(datos) == 1 else "organizador.editar"
     registrar_actividad(db, sesion, accion, f"{org.nombre}: {', '.join(campos)}", entidad="organizador", entidad_id=org.id, request=request)
+    if datos.get("activo") is False:
+        # Suspendida: sus sesiones abiertas dejan de servir al instante (no al vencer).
+        cerrar_todas(db, f"organizador:{org.id}")
     db.commit()
     return _admin_out(org, _usos(db, [org])[org.id])
 

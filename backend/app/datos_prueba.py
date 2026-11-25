@@ -55,6 +55,11 @@ ORGANIZACIONES = ["Independiente", "Hotel Plaza", "Constructora Andina", "Restau
                   "Clínica San José", "Distribuidora Norte", "Panadería La Espiga", "Municipio", "Agencia Creativa",
                   "Transportes del Sur", "Farmacia Vida", "Importadora Pacífico", "Consultora Andes", ""]
 
+RUBRO_FERIA = {
+    "tec-25": "tecnologia", "agro-25": "agro", "gastro": "gastronomia", "constru": "construccion",
+    "salud": "salud", "moda": "moda", "turismo": "turismo", "educa": "educacion",
+}
+
 FERIAS = [
     # (clave, nombre, lugar, descripción, inicio relativo a hoy (días), duración (días), abierta, aforo)
     ("tec-25", "Expo Tecnología 2025", "Centro de Convenciones Simón Bolívar, Guayaquil",
@@ -178,6 +183,7 @@ def cargar(db: Session, n_visitantes: int = 300) -> dict[str, int]:
     for clave, nombre, lugar, desc, inicio, dias, abierta, aforo in FERIAS:
         f = Feria(
             id=f"{PREFIJO}feria-{clave}", organizador_id=dueno.id, nombre=nombre, lugar=lugar, descripcion=desc,
+            rubro=RUBRO_FERIA.get(clave, "general"),
             fecha_inicio=hoy + timedelta(days=inicio), fecha_fin=hoy + timedelta(days=inicio + dias - 1),
             inscripciones_abiertas=abierta, aforo=aforo, portada_alt="",
             # Marcado como enviado: así el recordatorio automático no manda correos a los visitantes de prueba.
@@ -203,7 +209,7 @@ def cargar(db: Session, n_visitantes: int = 300) -> dict[str, int]:
                 ruc=ruc_persona_natural(f"{rnd.randint(1, 24):02d}{rnd.randint(0, 5)}{rnd.randint(0, 999999):06d}"),
                 descripcion=f"{nombre}: {rubro.lower()} con atención a empresas y clientes de todo el país.",
                 servicios=rnd.sample(SERVICIOS, 3), contacto_nombre=contacto,
-                email=f"{slug}.{clave}@{DOMINIO}", telefono=f"+593 9{rnd.randint(2, 9)} {rnd.randint(100, 999)} {rnd.randint(1000, 9999)}",
+                email=f"{slug}.{clave}@{DOMINIO}", email_contacto=f"contacto.{slug}@{DOMINIO}", telefono=f"+593 9{rnd.randint(2, 9)} {rnd.randint(100, 999)} {rnd.randint(1000, 9999)}",
                 sitio_web=f"https://{slug}.ec" if rnd.random() < 0.5 else None,
                 stand=f"{'ABCD'[i % 4]}-{i // 4 + 1:02d}", logo=None, fotos=[], password_hash=pw_empresa,
                 creado_en=f.creado_en + timedelta(days=rnd.randint(1, 5)),

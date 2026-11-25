@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..correo import enviar_acceso_empresa, enviar_sin_fallar, rango_fechas
 from ..database import DB
@@ -12,6 +12,7 @@ from ..models import Empresa, UsuarioEmpresa
 from ..schemas import (
     EmpresaActualizar,
     EmpresaCrear,
+    EmpresaFichaOut,
     EmpresaOut,
     ErrorImportacion,
     ImportacionOut,
@@ -67,19 +68,36 @@ def _validar_email_libre(db: Session, email: str, excepto: str | None = None) ->
     correo_libre(db, email, excepto_empresa=excepto)
 
 
-@router.get("", response_model=list[EmpresaOut])
+def administra(sesion: Sesion | None, empresa: Empresa) -> bool:
+    """Quién ve los datos internos de la empresa (correo de acceso, RUC): el Super Administrador, el organizador de
+    su feria y la propia empresa. El resto (público, visitantes, otras empresas) solo ve la ficha pública."""
+    if sesion is None:
+        return False
+    if sesion.role == "superadmin":
+        return True
+    if sesion.role == "organizador":
+        return empresa.feria.organizador_id == sesion.ref_id
+    return sesion.role == "empresa" and sesion.ref_id == empresa.id
+
+
+def salida(sesion: Sesion | None, empresa: Empresa) -> EmpresaOut | EmpresaFichaOut:
+    return EmpresaOut.model_validate(empresa) if administra(sesion, empresa) else EmpresaFichaOut.model_validate(empresa)
+
+
+@router.get("", response_model=None, responses={200: {"model": list[EmpresaFichaOut]}})
 def listar(
     db: DB,
     sesion: Annotated[Sesion | None, Depends(sesion_opcional)],
     feria_id: Annotated[str | None, Query(alias="feriaId")] = None,
-):
-    """Público (el visitante escanea el QR del stand). El organizador solo recibe las de sus ferias."""
-    q = select(Empresa).order_by(Empresa.nombre)
+) -> list[EmpresaOut | EmpresaFichaOut]:
+    """Público (el visitante escanea el QR del stand): solo la ficha pública. El organizador recibe las de sus
+    ferias con todos sus datos; el Super Administrador, todas."""
+    q = select(Empresa).options(selectinload(Empresa.feria)).order_by(Empresa.nombre)
     if feria_id:
         q = q.where(Empresa.feria_id == feria_id)
     if sesion is not None and sesion.role == "organizador":
         q = q.where(Empresa.feria_id.in_(ids_ferias_de(sesion.ref_id)))
-    return db.scalars(q).all()
+    return [salida(sesion, e) for e in db.scalars(q).all()]
 
 
 # ---------- Carga masiva desde Excel (antes de /{empresa_id}) ----------
@@ -156,9 +174,10 @@ async def importar(
     )
 
 
-@router.get("/{empresa_id}", response_model=EmpresaOut)
-def obtener(empresa_id: str, db: DB):
-    return obtener_empresa(db, empresa_id)
+@router.get("/{empresa_id}", response_model=None, responses={200: {"model": EmpresaFichaOut}})
+def obtener(empresa_id: str, db: DB, sesion: Annotated[Sesion | None, Depends(sesion_opcional)]) -> EmpresaOut | EmpresaFichaOut:
+    """Ficha pública; con todos los datos solo para quien administra la empresa."""
+    return salida(sesion, obtener_empresa(db, empresa_id))
 
 
 @router.post("", response_model=EmpresaOut, status_code=status.HTTP_201_CREATED)

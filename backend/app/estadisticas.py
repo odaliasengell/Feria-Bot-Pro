@@ -10,9 +10,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .config import settings
+from .utils import ahora
 from .models import CanalRegistro, Empresa, Feria, Inscripcion, Lead, Visitante, VistaFicha
 from .models import CALIFICACIONES
-from .schemas import CanalTotal, CiudadTotal, EmpresaRanking, EscaneosHora, EstadisticasOut, InscritosDia, VisitanteOut
+from .schemas import CanalTotal, CiudadTotal, EmpresaRanking, EscaneosHora, EstadisticasOut, InscritosDia, UltimoVisitanteOut
 
 SIN_CIUDAD = "Sin ciudad"
 DIRECTO = "Enlace general"
@@ -79,7 +80,9 @@ def calcular(db: Session, feria: Feria) -> EstadisticasOut:
         .where(Inscripcion.feria_id == feria.id)
     ).all()
 
-    empresas = db.execute(select(Empresa.id, Empresa.nombre, Empresa.logo).where(Empresa.feria_id == feria.id)).all()
+    empresas = db.execute(
+        select(Empresa.id, Empresa.nombre, Empresa.logo, Empresa.descripcion, Empresa.servicios, Empresa.password_hash).where(Empresa.feria_id == feria.id)
+    ).all()
     ids = [e.id for e in empresas]
     leads = dict(
         db.execute(select(Lead.empresa_id, func.count()).where(Lead.empresa_id.in_(ids)).group_by(Lead.empresa_id)).all()
@@ -93,8 +96,10 @@ def calcular(db: Session, feria: Feria) -> EstadisticasOut:
     calificaciones = dict(
         db.execute(select(Lead.calificacion, func.count()).where(Lead.empresa_id.in_(ids)).group_by(Lead.calificacion)).all()
     ) if ids else {}
-    ultimos = db.scalars(
-        select(Visitante)
+    # Los 5 últimos inscritos a ESTA feria, con la fecha de su inscripción (no la de creación de la cuenta, que puede
+    # ser de otra feria y hacía que la lista pareciera desordenada).
+    ultimos = db.execute(
+        select(Visitante, Inscripcion.creado_en)
         .join(Inscripcion, Inscripcion.visitante_id == Visitante.id)
         .where(Inscripcion.feria_id == feria.id)
         .order_by(Inscripcion.creado_en.desc())
@@ -118,5 +123,13 @@ def calcular(db: Session, feria: Feria) -> EstadisticasOut:
         total_leads=len(escaneos),
         total_vistas=sum(vistas.values()),
         leads_por_calificacion={c: calificaciones.get(c, 0) for c in CALIFICACIONES},
-        ultimos_visitantes=[VisitanteOut.model_validate(v) for v in ultimos],
+        # Ficha completa = logo, descripción y servicios (lo que ve el visitante al escanear el stand).
+        fichas_completas=sum(1 for e in empresas if e.logo and len((e.descripcion or "").strip()) > 20 and e.servicios),
+        empresas_con_acceso=sum(1 for e in empresas if e.password_hash),
+        canales=db.scalar(select(func.count()).select_from(CanalRegistro).where(CanalRegistro.feria_id == feria.id, CanalRegistro.activo.is_(True))) or 0,
+        asistentes_hoy=sum(1 for i in inscripciones if i.asistio_en is not None and _local(i.asistio_en).date() == _local(ahora()).date()),
+        leads_ultima_hora=sum(1 for t in escaneos if t >= ahora() - timedelta(hours=1)),
+        ultimos_visitantes=[
+            UltimoVisitanteOut.model_validate(v).model_copy(update={"inscrito_en": cuando}) for v, cuando in ultimos
+        ],
     )

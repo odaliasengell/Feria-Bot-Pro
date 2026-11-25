@@ -8,9 +8,23 @@ from sqlalchemy.orm import selectinload
 
 from ..database import DB
 from ..exportar import MIME_XLSX, generar_xlsx, nombre_archivo
-from ..models import Empresa, Feria, Lead, Visitante
+from ..models import CALIFICACIONES, Empresa, Feria, Lead, Visitante
 from ..paginacion import BuscarParam, PaginaParam, PorPaginaParam, coincide, recortar, total
-from ..schemas import Calificacion, EmpresaOpcion, EstadoLead, LeadDetalleOut, LeadEstado, LeadGuardar, LeadOut, PaginaLeads, Sesion
+from ..schemas import (
+    Calificacion,
+    EmpresaOpcion,
+    EstadoLead,
+    LeadDetalleOut,
+    LeadEstado,
+    LeadGuardar,
+    LeadOut,
+    LeadVisitanteOut,
+    PaginaLeads,
+    PaginaLeadsPorVisitante,
+    Sesion,
+    VisitanteConLeads,
+    VisitanteOut,
+)
 from ..security import requiere, solo_propio
 from ..utils import ahora, uid
 from .empresas import empresa_de
@@ -47,7 +61,7 @@ def consulta_leads(
     return q
 
 
-@router.get("", response_model=list[LeadDetalleOut])
+@router.get("", response_model=None, responses={200: {"model": list[LeadDetalleOut]}})
 def listar(
     db: DB,
     sesion: Annotated[Sesion, Depends(requiere())],
@@ -55,7 +69,11 @@ def listar(
     visitante_id: Annotated[str | None, Query(alias="visitanteId")] = None,
     feria_id: Annotated[str | None, Query(alias="feriaId")] = None,
 ):
-    return db.scalars(consulta_leads(sesion, empresa_id, visitante_id, feria_id)).all()
+    leads = db.scalars(consulta_leads(sesion, empresa_id, visitante_id, feria_id)).all()
+    if sesion.role == "visitante":
+        # Solo qué empresa lo registró y cuándo: nunca la nota, el estado ni la calificación.
+        return [LeadVisitanteOut.model_validate(l) for l in leads]
+    return [LeadDetalleOut.model_validate(l) for l in leads]
 
 
 @router.get("/pagina", response_model=PaginaLeads)
@@ -93,12 +111,78 @@ def listar_pagina(
     if estado:
         filtrada = filtrada.where(Lead.estado == estado)
     return PaginaLeads(
-        items=db.scalars(recortar(filtrada.order_by(Lead.id), pagina, por_pagina)).all(),
+        # Lo más reciente arriba (antes se ordenaba por id, que es casi aleatorio).
+        items=db.scalars(recortar(filtrada.order_by(Lead.actualizado_en.desc(), Lead.id), pagina, por_pagina)).all(),
         total=total(db, filtrada),
         pagina=pagina,
         por_pagina=por_pagina,
         total_sin_filtros=sum(por_cal.values()),
         por_calificacion=por_cal,
+        empresas=[EmpresaOpcion(id=i, nombre=n) for i, n in empresas],
+    )
+
+
+@router.get("/por-visitante", response_model=PaginaLeadsPorVisitante)
+def por_visitante(
+    db: DB,
+    sesion: Annotated[Sesion, Depends(requiere("organizador"))],
+    feria_id: Annotated[str, Query(alias="feriaId")],
+    empresa_id: Annotated[str | None, Query(alias="empresaId")] = None,
+    q: BuscarParam = "",
+    calificacion: Calificacion | None = None,
+    estado: EstadoLead | None = None,
+    pagina: PaginaParam = 1,
+    por_pagina: PorPaginaParam = 25,
+):
+    """Organizador: una fila por visitante con todas las empresas que lo registraron (antes el mismo visitante
+    aparecía una vez por empresa). Los filtros eligen qué visitantes se muestran; de cada uno llegan todos sus leads
+    de la feria. El más reciente arriba."""
+    alcance = consulta_leads(sesion, None, None, feria_id)
+    ids = alcance.with_only_columns(Lead.id).order_by(None)
+    por_cal = dict(db.execute(select(Lead.calificacion, func.count()).where(Lead.id.in_(ids)).group_by(Lead.calificacion)).all())
+    empresas = db.execute(
+        select(Empresa.id, Empresa.nombre).where(Empresa.id.in_(select(Lead.empresa_id).where(Lead.id.in_(ids)))).order_by(Empresa.nombre)
+    ).all()
+
+    filtrada = consulta_leads(sesion, empresa_id, None, feria_id)
+    texto = coincide(q, Visitante.nombre, Visitante.email, Visitante.empresa, Visitante.ciudad, Empresa.nombre, Lead.nota, Lead.registrado_por)
+    if texto is not None:
+        filtrada = filtrada.join(Visitante, Visitante.id == Lead.visitante_id).join(Empresa, Empresa.id == Lead.empresa_id).where(texto)
+    if calificacion:
+        filtrada = filtrada.where(Lead.calificacion == calificacion)
+    if estado:
+        filtrada = filtrada.where(Lead.estado == estado)
+    ids_filtrados = filtrada.with_only_columns(Lead.id).order_by(None)
+    grupos = (
+        select(Lead.visitante_id, func.max(Lead.actualizado_en).label("ultimo"))
+        .where(Lead.id.in_(ids_filtrados))
+        .group_by(Lead.visitante_id)
+    )
+    cantidad = db.scalar(select(func.count()).select_from(grupos.subquery())) or 0
+    pagina_vis = db.execute(recortar(grupos.order_by(func.max(Lead.actualizado_en).desc(), Lead.visitante_id), pagina, por_pagina)).all()
+    vis_ids = [v for v, _ in pagina_vis]
+    visitantes = {v.id: v for v in db.scalars(select(Visitante).where(Visitante.id.in_(vis_ids)))} if vis_ids else {}
+    todos = (
+        db.scalars(
+            consulta_leads(sesion, None, None, feria_id).where(Lead.visitante_id.in_(vis_ids)).order_by(None).order_by(Lead.actualizado_en.desc())
+        ).all()
+        if vis_ids
+        else []
+    )
+    por_vis: dict[str, list] = {}
+    for l in todos:
+        por_vis.setdefault(l.visitante_id, []).append(LeadDetalleOut.model_validate(l).model_copy(update={"visitante": None}))
+    return PaginaLeadsPorVisitante(
+        items=[
+            VisitanteConLeads(visitante=VisitanteOut.model_validate(visitantes[v]), leads=por_vis.get(v, []), ultimo=ultimo)
+            for v, ultimo in pagina_vis
+            if v in visitantes
+        ],
+        total=cantidad,
+        pagina=pagina,
+        por_pagina=por_pagina,
+        total_sin_filtros=sum(por_cal.values()),
+        por_calificacion={c: por_cal.get(c, 0) for c in CALIFICACIONES},
         empresas=[EmpresaOpcion(id=i, nombre=n) for i, n in empresas],
     )
 
@@ -110,7 +194,7 @@ def listar_pagina(
 )
 def exportar(
     db: DB,
-    sesion: Annotated[Sesion, Depends(requiere())],
+    sesion: Annotated[Sesion, Depends(requiere("organizador", "empresa", "superadmin"))],
     feria_id: Annotated[str | None, Query(alias="feriaId")] = None,
     empresa_id: Annotated[str | None, Query(alias="empresaId")] = None,
 ):
@@ -138,11 +222,12 @@ def cambiar_estado(
     lead_id: str,
     data: LeadEstado,
     db: DB,
-    sesion: Annotated[Sesion, Depends(requiere("organizador", "empresa"))],
+    sesion: Annotated[Sesion, Depends(requiere("empresa"))],
 ):
-    """Seguimiento del contacto: nuevo, contactado, cotizado o cerrado."""
+    """Seguimiento del contacto: nuevo, contactado, cotizado o cerrado. Lo lleva la empresa (el organizador solo lo
+    ve): es su gestión comercial."""
     lead = db.get(Lead, lead_id)
-    if not lead or (sesion.role == "organizador" and lead.empresa.feria.organizador_id != sesion.ref_id):
+    if not lead:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Lead no encontrado")
     solo_propio(sesion, "empresa", lead.empresa_id)
     if lead.estado != data.estado:
@@ -171,9 +256,10 @@ def obtener(
 def guardar(
     data: LeadGuardar,
     db: DB,
-    sesion: Annotated[Sesion, Depends(requiere("organizador", "empresa"))],
+    sesion: Annotated[Sesion, Depends(requiere("empresa"))],
 ):
-    """La empresa guarda (o actualiza) la calificación de un visitante escaneado."""
+    """La empresa guarda (o actualiza) la calificación y la nota de un visitante escaneado, en cualquier estado del
+    seguimiento y también después de la feria."""
     solo_propio(sesion, "empresa", data.empresa_id)
     empresa = empresa_de(db, data.empresa_id, sesion)
     obtener_visitante(db, data.visitante_id)
@@ -186,8 +272,8 @@ def guardar(
         lead.nota = data.nota
         lead.actualizado_en = t
     else:
-        # Quien lo escanea primero: el vendedor, o la empresa / la organización si fue su cuenta principal.
-        registrado_por = sesion.usuario_nombre or (empresa.nombre if sesion.role == "empresa" else "Organización")
+        # Quien lo escanea primero: el vendedor, o la empresa si fue su cuenta principal.
+        registrado_por = sesion.usuario_nombre or empresa.nombre
         lead = Lead(id=uid("lead-"), **data.model_dump(), registrado_por=registrado_por, creado_en=t, actualizado_en=t)
         db.add(lead)
     db.commit()

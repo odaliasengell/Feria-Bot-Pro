@@ -154,6 +154,20 @@ def buscar(
 
 SesionVisitante = Annotated[Sesion, Depends(requiere("visitante"))]
 
+CONFIRMA_CORREO = (
+    "Para editar o borrar tu cuenta confirma que eres tú: ingresa con tu correo y el código que te enviaremos."
+)
+
+
+def _visitante_confirmado(sesion: Annotated[Sesion, Depends(requiere("visitante"))]) -> Sesion:
+    """Quien entró solo con el código impreso en la tarjeta puede verla, pero no editar ni borrar la cuenta."""
+    if not sesion.verificado:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, CONFIRMA_CORREO)
+    return sesion
+
+
+SesionVisitanteConfirmado = Annotated[Sesion, Depends(_visitante_confirmado)]
+
 
 def _correo_libre(db: Session, email: str, visitante: Visitante) -> None:
     if email == visitante.email:
@@ -168,7 +182,7 @@ def _proposito_cambio(visitante: Visitante) -> str:
 
 
 @router.patch("/me", response_model=VisitanteOut)
-def actualizar_mi_cuenta(cambios: VisitanteActualizar, db: DB, sesion: SesionVisitante):
+def actualizar_mi_cuenta(cambios: VisitanteActualizar, db: DB, sesion: SesionVisitanteConfirmado):
     """El visitante edita sus datos. Los campos que no se envían (o llegan en null) no cambian."""
     visitante = obtener_visitante(db, sesion.ref_id)
     for campo, valor in cambios.model_dump(exclude_unset=True).items():
@@ -181,7 +195,7 @@ def actualizar_mi_cuenta(cambios: VisitanteActualizar, db: DB, sesion: SesionVis
 
 
 @router.post("/me/correo/enviar-codigo", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(limite("codigos", 5, 600))])
-def enviar_codigo_cambio_correo(data: CambioCorreoEnviar, db: DB, sesion: SesionVisitante):
+def enviar_codigo_cambio_correo(data: CambioCorreoEnviar, db: DB, sesion: SesionVisitanteConfirmado):
     """Envía un código de 6 dígitos al correo nuevo para confirmar que es del visitante."""
     visitante = obtener_visitante(db, sesion.ref_id)
     email = data.email.lower()
@@ -191,7 +205,7 @@ def enviar_codigo_cambio_correo(data: CambioCorreoEnviar, db: DB, sesion: Sesion
 
 
 @router.post("/me/correo", response_model=VisitanteOut)
-def cambiar_correo(data: CambioCorreo, db: DB, sesion: SesionVisitante):
+def cambiar_correo(data: CambioCorreo, db: DB, sesion: SesionVisitanteConfirmado):
     """Cambia el correo de la cuenta con el código recibido en el correo nuevo."""
     visitante = obtener_visitante(db, sesion.ref_id)
     email = data.email.lower()
@@ -203,7 +217,7 @@ def cambiar_correo(data: CambioCorreo, db: DB, sesion: SesionVisitante):
 
 
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
-def borrar_mi_cuenta(db: DB, sesion: SesionVisitante):
+def borrar_mi_cuenta(db: DB, sesion: SesionVisitanteConfirmado):
     """Borra la cuenta del visitante. Sus inscripciones, leads y vistas se borran por ON DELETE CASCADE."""
     visitante = obtener_visitante(db, sesion.ref_id)
     db.execute(delete(CodigoVerificacion).where(CodigoVerificacion.proposito == _proposito_cambio(visitante)))
@@ -244,11 +258,12 @@ def crear(
     feria, debe ingresar e inscribirse (POST /inscripciones); el organizador lo inscribe directamente aquí.
     """
     if not (sesion is not None and sesion.role == "organizador"):
-        # Registro público: campo trampa y máximo 10 registros cada 10 minutos por IP (el organizador en la
-        # entrada registra a muchos desde el mismo equipo y no tiene límite).
+        # Registro público: campo trampa y máximo 150 registros cada 10 minutos por IP (holgado: en una feria todos
+        # comparten el wifi del lugar; el correo se confirma con código). El organizador, que registra en la entrada
+        # a muchos desde el mismo equipo, no tiene límite.
         if data.empresa_web.strip():
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "No se pudo completar el registro.")
-        registrar_intento(request, "registro", 10, 600)
+        registrar_intento(request, "registro", 150, 600)
     if not data.acepta_politica:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "Debes aceptar la política de privacidad y tratamiento de datos."
