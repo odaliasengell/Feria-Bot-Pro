@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { CalendarRange, Crown } from 'lucide-react';
 import { miPlanApi } from '../services/api';
 import { useAsync } from '../lib/useAsync';
@@ -50,23 +51,40 @@ export default function MiPlanTarjeta() {
 
       <UsoBarra etiqueta="Ferias en curso o próximas" usado={uso.feriasActivas} limite={plan.ferias} />
       {vigentes.length > 0 && (
-        <div className="mi-plan-ferias">
-          {vigentes.map((f) => (
-            <div key={f.id} className="mi-plan-feria">
-              <div className="mi-plan-feria-titulo">
-                <strong>{f.nombre}</strong>
-                <span className={`badge tone-${ESTADO_FERIA[f.estado].tone}`}>{ESTADO_FERIA[f.estado].label}</span>
-              </div>
-              <UsoBarra etiqueta="Empresas" usado={f.empresas} limite={plan.empresasPorFeria} compacta />
-              <UsoBarra etiqueta="Visitantes" usado={f.visitantes} limite={plan.visitantesPorFeria} compacta />
-            </div>
-          ))}
-        </div>
+        <details className="mi-plan-detalle">
+          <summary>Ver uso por feria ({vigentes.length})</summary>
+          <table className="table mi-plan-tabla">
+            <thead>
+              <tr>
+                <th>Feria</th>
+                <th>Empresas</th>
+                <th>Visitantes</th>
+              </tr>
+            </thead>
+            <tbody>
+              {vigentes.map((f) => (
+                <tr key={f.id}>
+                  <td>
+                    <strong>{f.nombre}</strong>{' '}
+                    <span className={`badge tone-${ESTADO_FERIA[f.estado].tone}`}>{ESTADO_FERIA[f.estado].label}</span>
+                  </td>
+                  <td>
+                    <UsoBarra etiqueta="" usado={f.empresas} limite={plan.empresasPorFeria} compacta />
+                  </td>
+                  <td>
+                    <UsoBarra etiqueta="" usado={f.visitantes} limite={plan.visitantesPorFeria} compacta />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
       )}
 
-      <p className="muted small">
-        Datos de tu cuenta: {o.nombre}
-        {o.ruc ? ` · RUC ${o.ruc}` : ''}. Para cambiar de plan, renovarlo o corregir estos datos, comunícate con FeriaBot Pro.
+      <p className="muted small mi-plan-pie">
+        {o.nombre}
+        {o.ruc ? ` · RUC ${o.ruc}` : ''}. Para cambiar de plan, renovarlo o corregir estos datos,{' '}
+        <Link to="/contacto">escríbenos</Link>.
       </p>
     </Card>
   );

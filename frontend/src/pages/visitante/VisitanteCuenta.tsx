@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, Mail, Trash2 } from 'lucide-react';
+import { Check, Mail, Trash2, UserRound } from 'lucide-react';
 import type { Visitante } from '../../types';
 import { useAuth } from '../../context/AuthContext';
-import { miCuentaApi, visitantesApi } from '../../services/api';
+import { authApi, miCuentaApi, visitantesApi } from '../../services/api';
 import { useAsync } from '../../lib/useAsync';
-import { Alert, Card, Field, Loader, Modal, PageHeader } from '../../components/ui';
+import { Alert, Avatar, Card, Field, Loader, Modal, PageHeader } from '../../components/ui';
 import CodigoCorreo from '../../components/CodigoCorreo';
 import { mensajeError, useToast } from '../../context/ToastContext';
 import { errorEmail, errorNombre, errorTelefono } from '../../lib/validacion';
@@ -24,15 +24,86 @@ export default function VisitanteCuenta() {
       ) : error || !visitante ? (
         <Alert>{error ?? 'No encontramos tu cuenta.'}</Alert>
       ) : (
-        <div className="grid-2">
-          <DatosPersonales visitante={visitante} onGuardado={setData} />
-          <div className="stack">
-            <CambioCorreo visitante={visitante} onCambiado={setData} />
-            <BorrarCuenta />
-          </div>
+        <div className="cuenta-pagina">
+          <section className="cuenta-cabecera" aria-label="Tu cuenta">
+            <Avatar nombre={visitante.nombre} size={56} />
+            <div className="cuenta-cabecera-texto">
+              <h2>{visitante.nombre}</h2>
+              <span className="muted">
+                Visitante · tarjeta <span className="code">{visitante.codigo}</span>
+              </span>
+            </div>
+          </section>
+          {session?.verificado === false && visitante.email ? (
+            <ConfirmarCorreo email={visitante.email} />
+          ) : (
+            <>
+              <DatosPersonales visitante={visitante} onGuardado={setData} />
+              <section className="ajustes" aria-labelledby="acceso-titulo">
+                <h2 id="acceso-titulo" className="ajustes-titulo">
+                  Acceso
+                </h2>
+                <CambioCorreo visitante={visitante} onCambiado={setData} />
+              </section>
+              <BorrarCuenta />
+            </>
+          )}
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * Entró solo con el código de su tarjeta (que va impreso y cualquiera puede ver): para editar o borrar la cuenta
+ * primero confirma que es suyo el correo, con un código que le enviamos.
+ */
+function ConfirmarCorreo({ email }: { email: string }) {
+  const { login } = useAuth();
+  const toast = useToast();
+  const [enviado, setEnviado] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function enviar() {
+    setEnviando(true);
+    setError(null);
+    try {
+      await authApi.enviarCodigo(email, 'ingreso');
+      setEnviado(true);
+    } catch (err) {
+      setError(mensajeError(err, 'No se pudo enviar el código.'));
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <Card title="Confirma que eres tú">
+      <p className="muted">
+        Entraste con el código de tu tarjeta. Puedes ver tu tarjeta y tu historial, pero para <b>editar o borrar tu cuenta</b>{' '}
+        necesitamos confirmar que eres el dueño del correo <b>{email}</b>.
+      </p>
+      {enviado ? (
+        <CodigoCorreo
+          email={email}
+          textoBoton="Confirmar"
+          onVerificar={async (codigo) => {
+            login(await authApi.visitanteCorreo(email, codigo));
+            toast.exito('Listo: ya puedes editar tu cuenta.');
+          }}
+          onReenviar={() => authApi.enviarCodigo(email, 'ingreso').then(() => undefined)}
+          onCambiarCorreo={() => setEnviado(false)}
+        />
+      ) : (
+        <>
+          {error && <Alert>{error}</Alert>}
+          <button type="button" className="btn btn-primary" onClick={enviar} disabled={enviando}>
+            <Mail size={16} /> {enviando ? 'Enviando…' : 'Enviarme un código'}
+          </button>
+        </>
+      )}
+    </Card>
   );
 }
 
@@ -82,7 +153,7 @@ function DatosPersonales({ visitante, onGuardado }: { visitante: Visitante; onGu
   }
 
   return (
-    <Card title="Datos personales">
+    <Card title="Datos personales" action={<UserRound size={18} className="muted" />}>
       <form className="stack" onSubmit={guardar}>
         <div className="form-grid">
           <Field label="Nombre completo" full error={v.error('nombre')}>
@@ -98,9 +169,6 @@ function DatosPersonales({ visitante, onGuardado }: { visitante: Visitante; onGu
             <input className="input" value={form.empresa} onChange={set('empresa')} {...props('empresa')} maxLength={150} autoComplete="organization" />
           </Field>
         </div>
-        <p className="muted small">
-          Código de tu tarjeta: <span className="code">{visitante.codigo}</span>
-        </p>
         {error && <Alert>{error}</Alert>}
         {guardado && (
           <Alert tone="teal">
@@ -162,72 +230,81 @@ function CambioCorreo({ visitante, onCambiado }: { visitante: Visitante; onCambi
   }
 
   return (
-    <Card title="Correo electrónico">
-      {paso === 'ver' && (
-        <div className="stack">
-          <p>
-            <Mail size={16} style={{ verticalAlign: -3, marginRight: 6 }} />
-            {visitante.email ? <b>{visitante.email}</b> : <span className="muted">Sin correo registrado</span>}
-          </p>
-          {aviso && <Alert tone="teal">{aviso}</Alert>}
-          <div>
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() => {
-                setAviso(null);
+    <div className={`ajuste ${paso !== 'ver' ? 'is-abierto' : ''}`}>
+      <div className="ajuste-fila">
+        <span className="ajuste-icono" aria-hidden="true">
+          <Mail size={18} />
+        </span>
+        <div className="ajuste-texto">
+          <strong>Correo electrónico</strong>
+          <span className="ajuste-valor">{visitante.email || <span className="muted">Sin correo registrado</span>}</span>
+          <span className="muted small">Con él ingresas sin la tarjeta y recibes los avisos de tus ferias.</span>
+        </div>
+        {paso === 'ver' && (
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => {
+              setAviso(null);
+              setError(null);
+              setPaso('correo');
+            }}
+          >
+            {visitante.email ? 'Cambiar' : 'Agregar'}
+          </button>
+        )}
+      </div>
+      {paso === 'ver' && aviso && (
+        <div className="ajuste-form">
+          <Alert tone="teal">{aviso}</Alert>
+        </div>
+      )}
+      {paso !== 'ver' && (
+        <div className="ajuste-form">
+          {paso === 'correo' && (
+            <form className="stack" onSubmit={enviarCodigo}>
+              <Field label="Correo nuevo" hint="Te enviaremos un código de 6 dígitos para confirmar que es tuyo." error={v.error('email')}>
+                <input
+                  className="input"
+                  type="email"
+                  inputMode="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  onBlur={v.tocar('email')}
+                  aria-invalid={!!v.error('email')}
+                  maxLength={150}
+                  autoComplete="email"
+                  placeholder="tu@correo.com"
+                  autoFocus
+                />
+              </Field>
+              {error && <Alert>{error}</Alert>}
+              <div className="row-gap">
+                <button className="btn btn-primary" disabled={enviando}>
+                  {enviando ? 'Enviando código…' : 'Enviar código'}
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={() => setPaso('ver')} disabled={enviando}>
+                  Cancelar
+                </button>
+              </div>
+            </form>
+          )}
+
+          {paso === 'codigo' && (
+            <CodigoCorreo
+              email={nuevo}
+              textoBoton="Confirmar correo nuevo"
+              onVerificar={confirmar}
+              onReenviar={() => miCuentaApi.enviarCodigoCorreo(nuevo)}
+              onCambiarCorreo={() => {
                 setError(null);
                 setPaso('correo');
               }}
-            >
-              {visitante.email ? 'Cambiar correo' : 'Agregar correo'}
-            </button>
-          </div>
+            />
+          )}
         </div>
       )}
-
-      {paso === 'correo' && (
-        <form className="stack" onSubmit={enviarCodigo}>
-          <Field label="Correo nuevo" hint="Te enviaremos un código de 6 dígitos para confirmar que es tuyo." error={v.error('email')}>
-            <input
-              className="input"
-              type="email"
-              inputMode="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              onBlur={v.tocar('email')}
-              aria-invalid={!!v.error('email')}
-              maxLength={150}
-              autoComplete="email"
-              placeholder="tu@correo.com"
-              autoFocus
-            />
-          </Field>
-          {error && <Alert>{error}</Alert>}
-          <div className="row-gap">
-            <button className="btn btn-primary" disabled={enviando}>
-              {enviando ? 'Enviando código…' : 'Enviar código'}
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={() => setPaso('ver')} disabled={enviando}>
-              Cancelar
-            </button>
-          </div>
-        </form>
-      )}
-
-      {paso === 'codigo' && (
-        <CodigoCorreo
-          email={nuevo}
-          textoBoton="Confirmar correo nuevo"
-          onVerificar={confirmar}
-          onReenviar={() => miCuentaApi.enviarCodigoCorreo(nuevo)}
-          onCambiarCorreo={() => {
-            setError(null);
-            setPaso('correo');
-          }}
-        />
-      )}
-    </Card>
+    </div>
   );
 }
 
@@ -260,15 +337,26 @@ function BorrarCuenta() {
   }
 
   return (
-    <Card title="Borrar cuenta" className="card-danger">
-      <p className="muted small">
-        Se eliminan tu cuenta, tu tarjeta QR, tus inscripciones y tu historial. Las empresas que ya escanearon tu QR dejarán
-        de ver tus datos en la plataforma. Esta acción no se puede deshacer.
-      </p>
-      <div className="mt-sm">
-        <button type="button" className="btn btn-danger" onClick={() => setAbierto(true)}>
-          <Trash2 size={16} /> Borrar mi cuenta
-        </button>
+    <section className="ajustes ajustes-peligro" aria-labelledby="peligro-titulo">
+      <h2 id="peligro-titulo" className="ajustes-titulo">
+        Zona de peligro
+      </h2>
+      <div className="ajuste">
+        <div className="ajuste-fila">
+          <span className="ajuste-icono" aria-hidden="true">
+            <Trash2 size={18} />
+          </span>
+          <div className="ajuste-texto">
+            <strong>Borrar mi cuenta</strong>
+            <span className="muted small">
+              Se eliminan tu cuenta, tu tarjeta QR, tus inscripciones y tu historial. Las empresas que ya escanearon tu QR
+              dejarán de ver tus datos. No se puede deshacer.
+            </span>
+          </div>
+          <button type="button" className="btn btn-danger btn-sm" onClick={() => setAbierto(true)}>
+            Borrar cuenta
+          </button>
+        </div>
       </div>
 
       <Modal open={abierto} onClose={() => !borrando && setAbierto(false)} title="¿Borrar tu cuenta?">
@@ -300,6 +388,6 @@ function BorrarCuenta() {
           </div>
         </div>
       </Modal>
-    </Card>
+    </section>
   );
 }

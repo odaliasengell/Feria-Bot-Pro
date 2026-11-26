@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Feria } from '../types';
 import { feriasApi } from '../services/api';
+import { ordenarFerias } from '../lib/ferias';
 
 const KEY = 'feriabot.feria';
 
@@ -50,8 +51,9 @@ export function FeriaProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Si la guardada ya no existe, se usa la más reciente.
-  const feria = ferias.find((f) => f.id === feriaId) ?? ferias[0] ?? null;
+  // La elegida antes en este navegador; si no hay (o ya no existe), la que importa hoy: la feria en curso, si no la
+  // próxima más cercana, y si todas terminaron la más reciente.
+  const feria = ferias.find((f) => f.id === feriaId) ?? [...ferias].sort(ordenarFerias)[0] ?? null;
 
   const value = useMemo(() => ({ ferias, feria, cargando, elegir, recargar }), [ferias, feria, cargando, elegir, recargar]);
   return <FeriaContext.Provider value={value}>{children}</FeriaContext.Provider>;

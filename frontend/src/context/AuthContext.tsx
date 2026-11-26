@@ -1,15 +1,22 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { AuthRespuesta, Session } from '../types';
-import { alExpirarSesion, setToken } from '../services/api';
+import { alExpirarSesion, authApi, setToken } from '../services/api';
 
 const KEY = 'feriabot.auth';
 /** Mismo nombre que la caché de la API en vite.config.ts (workbox runtimeCaching). */
 const CACHE_API = 'feriabot-api';
+/** Por qué se cerró la sesión (lo muestra la página de ingreso). */
+export const MOTIVO_SALIDA = 'feriabot.motivoSalida';
+
+/** `inactividad`: la cerró el aviso por inactividad. `vencida`: el servidor ya no aceptó la sesión. */
+export type MotivoSalida = 'inactividad' | 'vencida';
 
 interface AuthValue {
   session: Session | null;
   login: (auth: AuthRespuesta) => void;
-  logout: () => void;
+  logout: (motivo?: MotivoSalida) => void;
+  /** Alarga la sesión en el servidor (la persona sigue activa) y guarda el token nuevo. */
+  renovar: () => Promise<void>;
   /** Actualiza datos de la sesión guardada (por ejemplo, el nombre tras editar la cuenta). */
   actualizarSesion: (cambios: Partial<Session>) => void;
 }
@@ -36,16 +43,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback((auth: AuthRespuesta) => {
     if ('caches' in window && leerAuth()?.session.refId !== auth.session.refId) caches.delete(CACHE_API).catch(() => {});
     localStorage.setItem(KEY, JSON.stringify(auth));
+    try {
+      sessionStorage.removeItem(MOTIVO_SALIDA);
+    } catch {
+      /* sin almacenamiento */
+    }
     setToken(auth.token);
     setSession(auth.session);
   }, []);
 
-  const logout = useCallback(() => {
+  /** Borra la sesión de este navegador (todas las pestañas lo notan por el evento `storage`). */
+  const limpiar = useCallback((motivo?: MotivoSalida) => {
     localStorage.removeItem(KEY);
     // Las respuestas de la API guardadas para usar sin conexión (PWA) son de esta cuenta: se borran.
     if ('caches' in window) caches.delete(CACHE_API).catch(() => {});
+    try {
+      if (motivo) sessionStorage.setItem(MOTIVO_SALIDA, motivo);
+    } catch {
+      /* sin almacenamiento */
+    }
     setToken(null);
     setSession(null);
+  }, []);
+
+  const logout = useCallback(
+    (motivo?: MotivoSalida) => {
+      // Se cierra también en el servidor: el token deja de servir aunque alguien lo haya copiado. Si ya venció no
+      // hace falta avisar. `pedir` arma la cabecera con el token antes de que `limpiar` lo borre.
+      if (motivo !== 'vencida' && leerAuth()) authApi.salir(motivo).catch(() => {});
+      limpiar(motivo);
+    },
+    [limpiar],
+  );
+
+  const renovar = useCallback(async () => {
+    const auth = leerAuth();
+    if (!auth) return;
+    const nueva = await authApi.renovar();
+    const guardada = { token: nueva.token, session: { ...auth.session, ...nueva.session } };
+    localStorage.setItem(KEY, JSON.stringify(guardada));
+    setToken(guardada.token);
   }, []);
 
   const actualizarSesion = useCallback((cambios: Partial<Session>) => {
@@ -56,10 +93,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession(nueva.session);
   }, []);
 
-  // Si el backend rechaza el token (vencido), se cierra la sesión y las rutas protegidas mandan a /ingresar.
-  useEffect(() => alExpirarSesion(logout), [logout]);
+  // Si el backend rechaza el token (vencido o cerrado), se cierra la sesión y las rutas protegidas mandan a /ingresar.
+  useEffect(() => alExpirarSesion(() => limpiar('vencida')), [limpiar]);
 
-  const value = useMemo(() => ({ session, login, logout, actualizarSesion }), [session, login, logout, actualizarSesion]);
+  // Otras pestañas: si en una se cierra la sesión, se cierra en todas; si en una se renueva, las demás usan el
+  // token nuevo.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== KEY) return;
+      const auth = leerAuth();
+      setToken(auth?.token ?? null);
+      setSession((actual) => (auth ? (actual?.refId === auth.session.refId ? actual : auth.session) : null));
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  const value = useMemo(
+    () => ({ session, login, logout, renovar, actualizarSesion }),
+    [session, login, logout, renovar, actualizarSesion],
+  );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
