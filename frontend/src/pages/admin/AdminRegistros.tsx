@@ -18,6 +18,9 @@ export const ORIGEN_ACEPTACION: Record<string, string> = {
 
 const ACCIONES: [string, string][] = [
   ['', 'Todo'],
+  ['auth', 'Accesos (ingresos, salidas y contraseñas)'],
+  ['auth.fallido', 'Intentos de ingreso fallidos'],
+  ['auth.bloqueado', 'Cuentas bloqueadas por intentos'],
   ['datos.ver', 'Fichas de visitantes abiertas'],
   ['feria', 'Ferias'],
   ['visitante', 'Visitantes'],
@@ -27,6 +30,30 @@ const ACCIONES: [string, string][] = [
   ['equipo', 'Equipo'],
 ];
 
+/** Nombre legible de cada tipo de acción (el código interno queda en el título, al pasar el mouse). */
+const ETIQUETAS: Record<string, { texto: string; tono: string }> = {
+  'auth.ingreso': { texto: 'Ingreso', tono: 'teal' },
+  'auth.salida': { texto: 'Salida', tono: 'gray' },
+  'auth.fallido': { texto: 'Intento fallido', tono: 'orange' },
+  'auth.bloqueado': { texto: 'Bloqueo', tono: 'red' },
+  'auth.password': { texto: 'Contraseña', tono: 'blue' },
+  'auth.correo': { texto: 'Correo', tono: 'blue' },
+  'auth.recuperar': { texto: 'Recuperación', tono: 'blue' },
+  'datos.ver': { texto: 'Ficha abierta', tono: 'gray' },
+};
+const AREAS: Record<string, string> = {
+  feria: 'Feria',
+  visitante: 'Visitante',
+  organizador: 'Organizador',
+  solicitud: 'Solicitud',
+  plan: 'Plan',
+  equipo: 'Equipo',
+  empresa: 'Empresa',
+};
+function etiquetaAccion(accion: string): { texto: string; tono: string } {
+  return ETIQUETAS[accion] ?? { texto: AREAS[accion.split('.')[0] ?? ''] ?? accion, tono: 'gray' };
+}
+
 /** Constancias de cumplimiento: actividad del equipo y aceptaciones de la política de privacidad. */
 export default function AdminRegistros() {
   const [tab, setTab] = useState<'actividad' | 'aceptaciones'>('actividad');
@@ -34,7 +61,7 @@ export default function AdminRegistros() {
     <>
       <PageHeader
         title="Registros"
-        subtitle="Constancia de lo que hace el equipo de FeriaBot Pro y de cada aceptación de la política de privacidad y tratamiento de datos (LOPDP)."
+        subtitle="Constancia de lo que hace el equipo de FeriaBot Pro, de los accesos a la plataforma (ingresos, salidas e intentos fallidos) y de cada aceptación de la política de privacidad y tratamiento de datos (LOPDP)."
       />
       <div className="seg registros-tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'actividad'} className={tab === 'actividad' ? 'active' : ''} onClick={() => setTab('actividad')}>
@@ -94,7 +121,10 @@ function TablaActividad() {
                     <strong>{a.actorNombre}</strong>
                   </td>
                   <td>
-                    <span className="badge tone-gray reg-accion">{a.accion}</span> {a.descripcion}
+                    <span className={`badge tone-${etiquetaAccion(a.accion).tono} reg-accion`} title={a.accion}>
+                      {etiquetaAccion(a.accion).texto}
+                    </span>
+                    {a.descripcion}
                   </td>
                   <td className="nowrap muted small">{a.ip || '—'}</td>
                 </tr>

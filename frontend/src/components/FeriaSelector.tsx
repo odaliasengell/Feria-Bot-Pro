@@ -85,7 +85,7 @@ export function FeriaSelector() {
         aria-expanded={abierto}
         aria-label={`Feria: ${feria.nombre}. Cambiar de feria`}
       >
-        <PortadaFeria nombre={feria.nombre} portada={feria.portada} portadaAlt={feria.portadaAlt} variante="mini" className="fsel-portada" />
+        <PortadaFeria nombre={feria.nombre} rubro={feria.rubro} portada={feria.portada} portadaAlt={feria.portadaAlt} variante="mini" className="fsel-portada" />
         <span className="fsel-texto">
           <span className="fsel-titulo">
             <strong>{feria.nombre}</strong>
@@ -150,7 +150,7 @@ export function FeriaSelector() {
                           onMouseEnter={() => setActiva(i)}
                           onClick={() => seleccionar(f)}
                         >
-                          <PortadaFeria nombre={f.nombre} portada={f.portada} portadaAlt={f.portadaAlt} variante="mini" className="fsel-portada" />
+                          <PortadaFeria nombre={f.nombre} rubro={f.rubro} portada={f.portada} portadaAlt={f.portadaAlt} variante="mini" className="fsel-portada" />
                           <span className="fsel-opcion-texto">
                             <strong>{f.nombre}</strong>
                             <span className="muted small">{rangoFechas(f.fechaInicio, f.fechaFin)}</span>

@@ -3,7 +3,7 @@ import { CheckCircle2, Keyboard, RotateCcw, ShieldAlert } from 'lucide-react';
 import type { AsistenciaRespuesta, Feria } from '../../types';
 import { feriasApi } from '../../services/api';
 import { fechaHora, leerQrVisitante } from '../../lib/utils';
-import { Avatar, PageHeader } from '../../components/ui';
+import { Alert, Avatar, PageHeader } from '../../components/ui';
 import QRScanner from '../../components/QRScanner';
 import { ConFeria } from '../../components/FeriaSelector';
 
@@ -17,7 +17,35 @@ type Estado =
   | { paso: 'error'; mensaje: string };
 
 export default function OrgAcceso() {
-  return <ConFeria>{(feria) => <AccesoFeria key={feria.id} feria={feria} />}</ConFeria>;
+  return <ConFeria>{(feria) => <FueraDeFechas key={feria.id} feria={feria} />}</ConFeria>;
+}
+
+/**
+ * Si la feria no está en curso, primero se avisa (registrar entradas de una feria de febrero hoy suele ser un error:
+ * se eligió otra feria en el selector). Se puede seguir igual, p. ej. para hacer una prueba antes del evento.
+ */
+function FueraDeFechas({ feria }: { feria: Feria }) {
+  const [seguir, setSeguir] = useState(false);
+  if (feria.estado === 'en_curso' || seguir) return <AccesoFeria feria={feria} />;
+  const fecha = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('es-EC', { day: 'numeric', month: 'long', year: 'numeric' });
+  return (
+    <>
+      <PageHeader title="Acceso" subtitle={`Registro de entradas de «${feria.nombre}».`} />
+      <Alert tone="orange">
+        <div className="acceso-fuera-fecha">
+          <span>
+            {feria.estado === 'proxima'
+              ? `Esta feria empieza el ${fecha(feria.fechaInicio)}. Las entradas se registran el día de la feria.`
+              : `Esta feria terminó el ${fecha(feria.fechaFin)}.`}{' '}
+            Si querías otra feria, cámbiala en el selector de arriba.
+          </span>
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => setSeguir(true)}>
+            Registrar entradas igual
+          </button>
+        </div>
+      </Alert>
+    </>
+  );
 }
 
 /** Control de acceso en la puerta: escanea la tarjeta del visitante y registra su entrada a la feria. */
@@ -63,7 +91,7 @@ function AccesoFeria({ feria }: { feria: Feria }) {
       <PageHeader title="Acceso" subtitle={`Registra la entrada de los visitantes a «${feria.nombre}» escaneando su tarjeta.`} />
 
       <div className={`scan-layout ${estado.paso !== 'escaneando' ? 'is-result' : ''}`}>
-        <div className="scan-col">
+        <div className="scan-col scan-estacion">
           <QRScanner activo={estado.paso === 'escaneando'} onResult={registrar} />
           <form className="manual" onSubmit={enviarManual}>
             <Keyboard size={18} className="muted" />
@@ -72,7 +100,7 @@ function AccesoFeria({ feria }: { feria: Feria }) {
               className="input"
               value={manual}
               onChange={(e) => setManual(e.target.value)}
-              placeholder="O escribe el código: FB-XXXXXX"
+              placeholder="o escribe FB-XXXXXX"
               aria-label="Código de la tarjeta"
             />
             <button className="btn btn-primary" disabled={!manual.trim() || estado.paso === 'registrando'}>

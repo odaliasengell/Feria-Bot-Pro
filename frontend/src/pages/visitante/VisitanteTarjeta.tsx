@@ -135,8 +135,17 @@ export default function VisitanteTarjeta() {
               ? 'Tus ferias ya terminaron. Revisa tu historial o inscríbete a una nueva.'
               : 'Inscríbete a una feria para recibir tu tarjeta con QR.'
             : misFerias.length === 1
-              ? 'Estás inscrito en 1 feria. Presenta tu QR en los stands.'
-              : `Estás inscrito en ${misFerias.length} ferias. Elige una para ver su tarjeta y tu historial.`}
+              ? 'Tienes 1 feria activa. Presenta tu QR en los stands.'
+              : `Tienes ${misFerias.length} ferias activas. Elige una para ver su tarjeta y tu historial.`}
+          {misFerias.length > 0 && pasadas > 0 && (
+            <>
+              {' '}
+              <Link to="/visitante/ferias">
+                {pasadas === 1 ? 'Ver 1 feria finalizada' : `Ver ${pasadas} ferias finalizadas`}
+              </Link>
+              , con sus contactos.
+            </>
+          )}
         </p>
       </div>
 
@@ -190,7 +199,7 @@ export default function VisitanteTarjeta() {
                   className={`mi-feria ${sel ? 'is-sel' : ''} ${f.estado === 'finalizada' ? 'is-pasada' : ''}`}
                   onClick={() => verFeria(f.id)}
                 >
-                  <PortadaFeria nombre={f.nombre} portada={f.portada} portadaAlt={f.portadaAlt} variante="mini" />
+                  <PortadaFeria nombre={f.nombre} rubro={f.rubro} portada={f.portada} portadaAlt={f.portadaAlt} variante="mini" />
                   <span className="mi-feria-texto">
                     <strong>{f.nombre}</strong>
                     <span className="muted small">{rangoFechas(f.fechaInicio, f.fechaFin)}</span>
@@ -205,6 +214,17 @@ export default function VisitanteTarjeta() {
               );
             })}
           </div>
+          {nuevasFerias > 0 && (
+            <Link to="/visitante/ferias" className="vf-aviso is-compacto">
+              <CalendarPlus size={17} />
+              <span>
+                {nuevasFerias === 1 ? 'Hay 1 feria abierta para inscribirte.' : `Hay ${nuevasFerias} ferias abiertas para inscribirte.`}
+              </span>
+              <b>
+                Ver ferias <ArrowRight size={14} />
+              </b>
+            </Link>
+          )}
         </section>
       )}
     </>
@@ -231,14 +251,14 @@ export default function VisitanteTarjeta() {
       ) : (
         // El QR arriba a la izquierda desde el principio de la página; el resto, a la derecha.
         <div className="visitor-layout visitor-layout-arriba">
-          <div className="visitor-qr">
+          <div className="visitor-qr" data-tour="tarjeta">
             <TarjetaVisitante visitante={visitante} feria={actual} />
           </div>
 
           <div className="stack">
             <div className="visitor-encabezado">{encabezado}</div>
             <section className="feria-sel">
-              <PortadaFeria nombre={actual.nombre} portada={actual.portada} portadaAlt={actual.portadaAlt} variante="detalle" className="feria-sel-portada" />
+              <PortadaFeria nombre={actual.nombre} rubro={actual.rubro} portada={actual.portada} portadaAlt={actual.portadaAlt} variante="detalle" className="feria-sel-portada" />
               <div className="feria-sel-info">
                 <div className="feria-sel-badges">
                   <span className={`badge tone-${ESTADO[actual.estado].tone}`}>{ESTADO[actual.estado].label}</span>
@@ -275,40 +295,42 @@ export default function VisitanteTarjeta() {
                 </div>
               </div>
             </section>
-            <Card title="Empresas que registraron tu visita" action={<span className="count-pill">{leadsFeria.length}</span>}>
-              {leadsFeria.length === 0 ? (
-                <EmptyState icon={<Store />} title="Aún nadie escaneó tu QR">
-                  Cuando una empresa de esta feria escanee tu tarjeta aparecerá aquí con sus datos de contacto.
-                </EmptyState>
-              ) : (
-                <ul className="company-list">
-                  {leadsFeria.map((l) =>
-                    l.empresa ? (
-                      <li key={l.id}>
-                        <Avatar nombre={l.empresa.nombre} src={l.empresa.logo} size={44} square />
-                        <div className="grow">
-                          <strong>{l.empresa.nombre}</strong>
-                          <span className="muted small">
-                            Stand {l.empresa.stand} · {haceCuanto(l.creadoEn)}
-                          </span>
-                          <div className="cell-contact inline">
-                            <a href={`mailto:${l.empresa.email}`}>
-                              <Mail size={13} /> {l.empresa.email}
-                            </a>
-                            <a href={`tel:${l.empresa.telefono}`}>
-                              <Phone size={13} /> {l.empresa.telefono}
-                            </a>
+            <div data-tour="registraron">
+              <Card title="Empresas que registraron tu visita" action={<span className="count-pill">{leadsFeria.length}</span>}>
+                {leadsFeria.length === 0 ? (
+                  <EmptyState icon={<Store />} title="Aún nadie escaneó tu QR">
+                    Cuando una empresa de esta feria escanee tu tarjeta aparecerá aquí con sus datos de contacto.
+                  </EmptyState>
+                ) : (
+                  <ul className="company-list">
+                    {leadsFeria.map((l) =>
+                      l.empresa ? (
+                        <li key={l.id}>
+                          <Avatar nombre={l.empresa.nombre} src={l.empresa.logo} size={44} square />
+                          <div className="grow">
+                            <strong>{l.empresa.nombre}</strong>
+                            <span className="muted small">
+                              Stand {l.empresa.stand} · {haceCuanto(l.creadoEn)}
+                            </span>
+                            <div className="cell-contact inline">
+                              <a href={`mailto:${l.empresa.email}`}>
+                                <Mail size={13} /> {l.empresa.email}
+                              </a>
+                              <a href={`tel:${l.empresa.telefono}`}>
+                                <Phone size={13} /> {l.empresa.telefono}
+                              </a>
+                            </div>
                           </div>
-                        </div>
-                        <Link to={`/ficha/${l.empresa.id}`} className="icon-btn" aria-label="Ver ficha">
-                          <ChevronRight size={18} />
-                        </Link>
-                      </li>
-                    ) : null,
-                  )}
-                </ul>
-              )}
-            </Card>
+                          <Link to={`/ficha/${l.empresa.id}`} className="icon-btn" aria-label="Ver ficha">
+                            <ChevronRight size={18} />
+                          </Link>
+                        </li>
+                      ) : null,
+                    )}
+                  </ul>
+                )}
+              </Card>
+            </div>
 
             <Card title="Fichas que visitaste" action={<span className="count-pill">{vistasFeria.length}</span>}>
               {vistasFeria.length === 0 ? (
@@ -338,24 +360,6 @@ export default function VisitanteTarjeta() {
             </Card>
           </div>
         </div>
-      )}
-
-      {(nuevasFerias > 0 || pasadas > 0) && actual && (
-        <Link to="/visitante/ferias" className="vf-aviso">
-          <CalendarPlus size={18} />
-          <span>
-            {[
-              nuevasFerias > 0 && `Hay ${nuevasFerias} ${nuevasFerias === 1 ? 'feria abierta' : 'ferias abiertas'} para inscribirte`,
-              pasadas > 0 && `${nuevasFerias > 0 ? 'y' : 'Revisa'} el historial de tus ${pasadas === 1 ? 'feria anterior' : `${pasadas} ferias anteriores`}`,
-            ]
-              .filter(Boolean)
-              .join(' ')}
-            .
-          </span>
-          <b>
-            Ver ferias <ArrowRight size={15} />
-          </b>
-        </Link>
       )}
 
       <Modal open={cancelando !== null} onClose={() => !quitando && setCancelando(null)} title="¿Cancelar tu inscripción?">

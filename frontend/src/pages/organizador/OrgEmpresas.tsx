@@ -81,6 +81,7 @@ function EmpresasFeria({ feria }: { feria: Feria }) {
   const nq = normalizar(q);
   const filtradas = nq ? empresas.filter((e) => normalizar([e.nombre, e.ruc, e.rubro, e.stand, e.email, e.contactoNombre].join(' ')).includes(nq)) : empresas;
   const visibles = paginaDe(filtradas, pagina, porPagina);
+  const fichasListas = empresas.filter(fichaCompleta).length;
 
   return (
     <>
@@ -108,82 +109,100 @@ function EmpresasFeria({ feria }: { feria: Feria }) {
           <button className="btn btn-primary" onClick={() => setEditando('nueva')}>Agregar la primera</button>
         </EmptyState>
       ) : (
-        <>
-        <div className="toolbar toolbar-suelta">
-          <div className="search">
-            <Search size={17} />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por nombre, RUC, rubro, stand, correo…" aria-label="Buscar empresas" />
+        <div className="table-card">
+          <div className="toolbar">
+            <div className="search">
+              <Search size={17} />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por nombre, RUC, rubro, stand, correo…" aria-label="Buscar empresas" />
+            </div>
+            <span className="muted small toolbar-dato">
+              {fichasListas} de {empresas.length} fichas completas
+            </span>
+          </div>
+          {filtradas.length === 0 ? (
+            <EmptyState icon={<Building2 />} title="Sin resultados">
+              Prueba con otra búsqueda.
+            </EmptyState>
+          ) : (
+            <div className="table-scroll">
+              <table className="table table-compacta">
+                <thead>
+                  <tr>
+                    <th>Empresa</th>
+                    <th>Stand</th>
+                    <th className="num">Leads</th>
+                    <th>Ficha</th>
+                    <th aria-label="Acciones" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibles.map((e) => {
+                    const n = leadsPorEmpresa.get(e.id) ?? 0;
+                    const completa = fichaCompleta(e);
+                    return (
+                      <tr key={e.id}>
+                        <td className="celda-principal">
+                          <div className="cell-person cell-person-1linea">
+                            <Avatar nombre={e.nombre} src={e.logo} size={36} square />
+                            <div>
+                              <strong>{e.nombre}</strong>
+                              <span>{[e.rubro, e.contactoNombre, e.email].filter(Boolean).join(' · ')}</span>
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <span className="stand-tag">{e.stand}</span>
+                        </td>
+                        <td className="num" data-label="Leads">
+                          {n}
+                        </td>
+                        <td className="nowrap">
+                          {!e.ruc ? (
+                            <button type="button" className="badge tone-orange company-ruc-falta" onClick={() => setEditando(e)} title="Editar para agregar el RUC">
+                              Falta el RUC
+                            </button>
+                          ) : (
+                            <span className={`badge tone-${completa ? 'teal' : 'orange'}`} title={completa ? undefined : 'Le falta logo, descripción, servicios o fotos'}>
+                              {completa ? 'Completa' : 'Pendiente'}
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <div className="row-actions">
+                            <button className="icon-btn" onClick={() => setQr(e)} aria-label={`QR del stand de ${e.nombre}`} title="QR del stand">
+                              <QrCode size={16} />
+                            </button>
+                            <Link className="icon-btn" to={`/ficha/${e.id}`} target="_blank" aria-label={`Ver la ficha de ${e.nombre}`} title="Ver ficha pública">
+                              <ExternalLink size={16} />
+                            </Link>
+                            <button className="icon-btn" onClick={() => setEditando(e)} aria-label={`Editar ${e.nombre}`} title="Editar">
+                              <Pencil size={16} />
+                            </button>
+                            <button className="icon-btn danger" onClick={() => eliminar(e)} aria-label={`Eliminar ${e.nombre}`} title="Eliminar">
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="table-foot muted small">
+            <span>{empresas.length} empresas en la feria</span>
+            <Paginacion
+              pagina={pagina}
+              porPagina={porPagina}
+              total={filtradas.length}
+              onPagina={setPagina}
+              onPorPagina={setPorPagina}
+              opciones={[12, 24, 48, 96]}
+              etiqueta="empresas"
+            />
           </div>
         </div>
-        {filtradas.length === 0 && <EmptyState icon={<Building2 />} title="Sin resultados">Prueba con otra búsqueda.</EmptyState>}
-        <div className="company-grid">
-          {visibles.map((e) => {
-            const n = leadsPorEmpresa.get(e.id) ?? 0;
-            const completa = e.descripcion && e.servicios.length && e.fotos.length >= 2 && e.logo;
-            return (
-              <article key={e.id} className="company-card">
-                <div className="company-top">
-                  <Avatar nombre={e.nombre} src={e.logo} size={52} square />
-                  <div className="company-title">
-                    <strong>{e.nombre}</strong>
-                    <span>{e.rubro}</span>
-                  </div>
-                  <span className="stand-tag">{e.stand}</span>
-                </div>
-                <div className="company-meta">
-                  <div>
-                    <b>{n}</b>
-                    <span>leads</span>
-                  </div>
-                  <div>
-                    <b>{e.servicios.length}</b>
-                    <span>servicios</span>
-                  </div>
-                  <div>
-                    <span className={`badge tone-${completa ? 'teal' : 'orange'}`}>{completa ? 'Ficha completa' : 'Ficha pendiente'}</span>
-                  </div>
-                </div>
-                <div className="company-contact muted small">
-                  {e.ruc ? (
-                    <span className="company-ruc">RUC {e.ruc}</span>
-                  ) : (
-                    <button type="button" className="badge tone-orange company-ruc-falta" onClick={() => setEditando(e)} title="Editar para agregar el RUC">
-                      Falta el RUC
-                    </button>
-                  )}
-                  <span>
-                    {e.contactoNombre} · {e.email}
-                  </span>
-                </div>
-                <div className="company-actions">
-                  <button className="btn btn-ghost btn-sm" onClick={() => setQr(e)}>
-                    <QrCode size={15} /> QR stand
-                  </button>
-                  <Link className="btn btn-ghost btn-sm" to={`/ficha/${e.id}`} target="_blank">
-                    <ExternalLink size={15} /> Ficha
-                  </Link>
-                  <span className="spacer" />
-                  <button className="icon-btn" onClick={() => setEditando(e)} aria-label="Editar">
-                    <Pencil size={16} />
-                  </button>
-                  <button className="icon-btn danger" onClick={() => eliminar(e)} aria-label="Eliminar">
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-        <Paginacion
-          pagina={pagina}
-          porPagina={porPagina}
-          total={filtradas.length}
-          onPagina={setPagina}
-          onPorPagina={setPorPagina}
-          opciones={[12, 24, 48, 96]}
-          etiqueta="empresas"
-        />
-        </>
       )}
 
       <Modal
@@ -222,6 +241,11 @@ function EmpresasFeria({ feria }: { feria: Feria }) {
       </Modal>
     </>
   );
+}
+
+/** Ficha lista para los visitantes: logo, descripción, servicios y al menos 2 fotos. */
+function fichaCompleta(e: Empresa): boolean {
+  return Boolean(e.logo && e.descripcion && e.servicios.length && e.fotos.length >= 2);
 }
 
 function datosDe(e: Empresa): DatosEmpresa {
@@ -279,7 +303,7 @@ function FormEmpresaBasica({
     <form onSubmit={enviar} className="empresa-form">
       <aside className="empresa-form-feria" aria-label="Feria de la empresa">
         <span className="empresa-form-etiqueta">{nueva ? 'Se registrará en' : 'Participa en'}</span>
-        <PortadaFeria nombre={feria.nombre} portada={feria.portada} portadaAlt={feria.portadaAlt} className="empresa-form-portada" />
+        <PortadaFeria nombre={feria.nombre} rubro={feria.rubro} portada={feria.portada} portadaAlt={feria.portadaAlt} className="empresa-form-portada" />
         <div className="empresa-form-feria-info">
           <span className={`badge tone-${est.tone}`}>{est.label}</span>
           <h3>{feria.nombre}</h3>

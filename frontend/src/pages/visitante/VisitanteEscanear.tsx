@@ -15,8 +15,10 @@ export default function VisitanteEscanear() {
   // Solo las empresas de las ferias en las que está inscrito.
   const { data, error: errorCarga, recargar } = useAsync(() => Promise.all([empresasApi.listar(), inscripcionesApi.listar()]), []);
   const [empresas, inscripciones] = data ?? [[], []];
-  const variasFerias = inscripciones.length > 1;
-  const nombreFeria = useMemo(() => new Map(inscripciones.map((i) => [i.feriaId, i.feria?.nombre ?? ''])), [inscripciones]);
+  // Los stands se escanean en la feria: solo las ferias en curso o próximas (no las que ya terminaron).
+  const activas = useMemo(() => inscripciones.filter((i) => i.feria && i.feria.estado !== 'finalizada'), [inscripciones]);
+  const variasFerias = activas.length > 1;
+  const nombreFeria = useMemo(() => new Map(activas.map((i) => [i.feriaId, i.feria?.nombre ?? ''])), [activas]);
 
   const filtradas = useMemo(() => {
     const nq = normalizar(q);
@@ -40,7 +42,7 @@ export default function VisitanteEscanear() {
       <PageHeader title="Escanear stand" subtitle="Escanea el QR del stand para abrir la ficha digital de la empresa." />
       {errorCarga && !data && <ErrorCarga error={errorCarga} onReintentar={recargar} titulo="No pudimos cargar las empresas de tus ferias" />}
       <div className="scan-layout">
-        <div className="scan-col">
+        <div className="scan-col scan-estacion">
           <QRScanner activo={activo} onResult={onResult} />
           {error && (
             <Alert>
@@ -79,7 +81,7 @@ export default function VisitanteEscanear() {
               </li>
             ))}
           </ul>
-          {data && filtradas.length === 0 && <p className="muted small center">{q ? 'Sin resultados.' : 'Tus ferias aún no tienen empresas.'}</p>}
+          {data && filtradas.length === 0 && <p className="muted small center">{q ? 'Sin resultados.' : activas.length === 0 ? 'No tienes ferias en curso ni próximas.' : 'Tus ferias aún no tienen empresas.'}</p>}
         </Card>
       </div>
     </>

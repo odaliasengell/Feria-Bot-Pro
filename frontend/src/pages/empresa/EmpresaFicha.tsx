@@ -30,6 +30,7 @@ export default function EmpresaFicha() {
     contactoNombre: f ? errorNombre(f.contactoNombre, { campo: 'La persona de contacto', requerido: false }) : null,
     telefono: f ? errorTelefono(f.telefono) : null,
     email: f ? errorEmail(f.email) : null,
+    emailContacto: f ? errorEmail(f.emailContacto ?? '', false) : null,
     sitioWeb: f ? errorUrl(f.sitioWeb ?? '') : null,
   });
 
@@ -189,8 +190,11 @@ export default function EmpresaFicha() {
               <Field label="Teléfono / WhatsApp" error={v.error('telefono')}>
                 <input className="input" type="tel" inputMode="tel" value={f.telefono} onChange={set('telefono')} {...props('telefono')} maxLength={40} />
               </Field>
-              <Field label="Correo" hint="También es el correo con el que ingresas a tu panel." error={v.error('email')}>
+              <Field label="Correo de acceso" hint="Con este correo ingresas a tu panel. No se muestra en tu ficha." error={v.error('email')}>
                 <input className="input" type="email" inputMode="email" value={f.email} onChange={set('email')} {...props('email')} maxLength={150} />
+              </Field>
+              <Field label="Correo para los visitantes" opcional hint="Se muestra en tu ficha pública para que te escriban." error={v.error('emailContacto')}>
+                <input className="input" type="email" inputMode="email" value={f.emailContacto ?? ''} onChange={set('emailContacto')} {...props('emailContacto')} maxLength={150} placeholder="ventas@tuempresa.com" />
               </Field>
               <Field label="Sitio web" opcional error={v.error('sitioWeb')}>
                 <input className="input" type="url" inputMode="url" value={f.sitioWeb ?? ''} onChange={set('sitioWeb')} {...props('sitioWeb')} maxLength={255} placeholder="https://" />

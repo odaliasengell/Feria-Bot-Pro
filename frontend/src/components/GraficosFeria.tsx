@@ -3,8 +3,6 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -159,32 +157,34 @@ function Asistencia({ asistentes, inscritos }: { asistentes: number; inscritos: 
 }
 
 function InscritosPorDia({ datos }: { datos: EstadisticasFeria['inscritosPorDia'] }) {
+  const total = datos.reduce((n, d) => n + d.total, 0);
   return (
     <Card title="Inscritos por día">
       {datos.length === 0 ? (
         <SinDatos>Aún no hay inscripciones.</SinDatos>
+      ) : datos.length < 3 ? (
+        // Con 1 o 2 días un gráfico es solo un punto suelto: se muestra la cifra.
+        <div className="viz-hero viz-hero-solo">
+          <strong>{total}</strong>
+          <span className="muted">
+            {datos.length === 1 ? `todos el ${diaCorto(datos[0]!.fecha)}` : datos.map((d) => `${d.total} el ${diaCorto(d.fecha)}`).join(' · ')} · el gráfico
+            aparece desde el tercer día con inscripciones
+          </span>
+        </div>
       ) : (
         <>
           <div className="viz-plot">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={datos} margin={{ top: 8, right: 12, bottom: 0, left: -12 }}>
+              <BarChart data={datos} margin={{ top: 8, right: 12, bottom: 0, left: -12 }} barCategoryGap={2}>
                 <CartesianGrid stroke={GRID} vertical={false} />
                 <XAxis dataKey="fecha" tickFormatter={diaCorto} tick={eje} tickLine={false} axisLine={{ stroke: GRID }} minTickGap={16} />
                 <YAxis allowDecimals={false} tick={eje} tickLine={false} axisLine={false} width={40} />
                 <Tooltip
-                  cursor={{ stroke: TEXTO, strokeDasharray: '3 3' }}
+                  cursor={{ fill: 'rgba(10, 14, 28, 0.05)' }}
                   content={<Burbuja titulo={(l) => diaCorto(String(l))} unidad={['inscrito', 'inscritos']} />}
                 />
-                <Line
-                  type="monotone"
-                  dataKey="total"
-                  stroke={SERIE}
-                  strokeWidth={2}
-                  dot={datos.length <= 14 ? { r: 3, fill: SERIE, strokeWidth: 0 } : false}
-                  activeDot={{ r: 5, fill: SERIE, stroke: '#fff', strokeWidth: 2 }}
-                  isAnimationActive={false}
-                />
-              </LineChart>
+                <Bar dataKey="total" fill={SERIE} radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false} />
+              </BarChart>
             </ResponsiveContainer>
           </div>
           <VerDatos columnas={['Día', 'Inscritos']} filas={datos.map((d) => [diaCorto(d.fecha), d.total])} />

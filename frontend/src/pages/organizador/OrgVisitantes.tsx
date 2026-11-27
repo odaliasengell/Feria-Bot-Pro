@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Check, FileSpreadsheet, IdCard, Mail, Phone, Plus, Search, Trash2, Users } from 'lucide-react';
-import type { Feria, Visitante } from '../../types';
+import { Check, ChevronRight, FileSpreadsheet, IdCard, Mail, Phone, Plus, Search, Trash2, Users } from 'lucide-react';
+import type { Feria, Visitante, VisitanteFila } from '../../types';
 import { inscripcionesApi, todasLasPaginas, visitantesApi } from '../../services/api';
 import { useAsync } from '../../lib/useAsync';
-import { fecha, fechaHora } from '../../lib/utils';
+import { codigoOculto, fecha, fechaHora, horaCorta } from '../../lib/utils';
+import PanelLateral, { DatoPanel } from '../../components/PanelLateral';
 import { descargarExcel } from '../../lib/excel';
 import { useDebounce, usePaginado } from '../../lib/usePaginado';
 import Paginacion from '../../components/Paginacion';
@@ -31,6 +32,7 @@ function VisitantesFeria({ feria }: { feria: Feria }) {
     [feria.id, busqueda, asistio, pagina, porPagina],
   );
   const [nuevo, setNuevo] = useState(false);
+  const [viendo, setViendo] = useState<VisitanteFila | null>(null);
   const [tarjeta, setTarjeta] = useState<Visitante | null>(null);
   const [exportando, setExportando] = useState(false);
   const toast = useToast();
@@ -136,63 +138,44 @@ function VisitantesFeria({ feria }: { feria: Feria }) {
             </EmptyState>
           ) : (
             <div className="table-scroll">
-              <table className="table">
+              <table className="table table-compacta">
                 <thead>
                   <tr>
                     <th>Visitante</th>
-                    <th>Código</th>
-                    <th>Contacto</th>
-                    <th>Asistió</th>
+                    <th>Asistencia</th>
                     <th className="num" title="Empresas que lo registraron">Stands</th>
-                    <th />
+                    <th aria-label="Acciones" />
                   </tr>
                 </thead>
                 <tbody>
                   {filas.map((v) => (
-                    <tr key={v.id}>
-                      <td>
-                        <div className="cell-person">
-                          <Avatar nombre={v.nombre} size={34} />
+                    <tr key={v.id} className="clickable" onClick={() => setViendo(v)}>
+                      <td className="celda-principal">
+                        <div className="cell-person cell-person-1linea">
+                          <Avatar nombre={v.nombre} size={32} />
                           <div>
                             <strong>{v.nombre}</strong>
-                            <span>{[v.empresa, v.ciudad].filter(Boolean).join(' · ') || '—'}</span>
+                            <span>{[v.email, v.telefono].filter(Boolean).join(' · ') || [v.empresa, v.ciudad].filter(Boolean).join(' · ') || '—'}</span>
                           </div>
-                        </div>
-                      </td>
-                      <td className="nowrap">
-                        <code className="code">{v.codigo}</code>
-                      </td>
-                      <td>
-                        <div className="cell-contact">
-                          {v.email && (
-                            <a href={`mailto:${v.email}`}>
-                              <Mail size={14} /> {v.email}
-                            </a>
-                          )}
-                          {v.telefono && (
-                            <a href={`tel:${v.telefono}`}>
-                              <Phone size={14} /> {v.telefono}
-                            </a>
-                          )}
                         </div>
                       </td>
                       <td className="nowrap">
                         {v.asistioEn ? (
                           <span className="badge tone-teal" title={`Entró: ${fechaHora(v.asistioEn)}`}>
-                            <Check size={13} /> {fechaHora(v.asistioEn)}
+                            <Check size={13} /> Entró · {horaCorta(v.asistioEn)}
                           </span>
                         ) : (
-                          <span className="muted">—</span>
+                          <span className="muted small">Sin entrada</span>
                         )}
                       </td>
-                      <td className="num">{v.leads}</td>
-                      <td>
+                      <td className="num" data-label="Stands">{v.leads}</td>
+                      <td onClick={(e) => e.stopPropagation()}>
                         <div className="row-actions">
-                          <button className="btn btn-ghost btn-sm" onClick={() => setTarjeta(v)} title="Ver tarjeta con QR">
-                            <IdCard size={15} /> <span className="solo-ancho">Tarjeta</span>
+                          <button className="icon-btn" onClick={() => setTarjeta(v)} aria-label={`Tarjeta de ${v.nombre}`} title="Ver tarjeta con QR">
+                            <IdCard size={17} />
                           </button>
-                          <button className="icon-btn danger" onClick={() => eliminar(v)} aria-label="Quitar de la feria" title="Quitar de la feria">
-                            <Trash2 size={16} />
+                          <button className="icon-btn" onClick={() => setViendo(v)} aria-label={`Detalle de ${v.nombre}`} title="Ver detalle">
+                            <ChevronRight size={18} />
                           </button>
                         </div>
                       </td>
@@ -230,6 +213,48 @@ function VisitantesFeria({ feria }: { feria: Feria }) {
           />
         )}
       </Modal>
+
+      {viendo && (
+        <PanelLateral
+          open
+          onClose={() => setViendo(null)}
+          titulo={viendo.nombre}
+          subtitulo={[viendo.empresa, viendo.ciudad].filter(Boolean).join(' · ')}
+          pie={
+            <div className="row-gap">
+              <button type="button" className="btn btn-primary grow" onClick={() => setTarjeta(viendo)}>
+                <IdCard size={16} /> Ver tarjeta con QR
+              </button>
+              <button type="button" className="btn btn-outline danger-text" onClick={() => { const v = viendo; setViendo(null); eliminar(v); }}>
+                <Trash2 size={16} /> Quitar
+              </button>
+            </div>
+          }
+        >
+          <div className="panel-acciones">
+            {viendo.email && (
+              <a className="btn btn-outline btn-sm" href={`mailto:${viendo.email}`}>
+                <Mail size={15} /> Escribir
+              </a>
+            )}
+            {viendo.telefono && (
+              <a className="btn btn-outline btn-sm" href={`tel:${viendo.telefono}`}>
+                <Phone size={15} /> Llamar
+              </a>
+            )}
+          </div>
+          <DatoPanel etiqueta="Código">
+            <code className="code">{codigoOculto(viendo.codigo)}</code>
+          </DatoPanel>
+          <DatoPanel etiqueta="Correo">{viendo.email || '—'}</DatoPanel>
+          <DatoPanel etiqueta="Teléfono">{viendo.telefono || '—'}</DatoPanel>
+          <DatoPanel etiqueta="Inscrito">{fechaHora(viendo.creadoEn)}</DatoPanel>
+          <DatoPanel etiqueta="Entrada">{viendo.asistioEn ? fechaHora(viendo.asistioEn) : 'Aún no entra a la feria'}</DatoPanel>
+          <DatoPanel etiqueta="Stands">
+            {viendo.leads === 0 ? 'Ninguna empresa lo registró todavía' : `${viendo.leads} ${viendo.leads === 1 ? 'empresa lo registró' : 'empresas lo registraron'}`}
+          </DatoPanel>
+        </PanelLateral>
+      )}
 
       <Modal open={tarjeta !== null} onClose={() => setTarjeta(null)} title="Tarjeta del visitante">
         {tarjeta && <TarjetaVisitante visitante={tarjeta} feria={feria} />}

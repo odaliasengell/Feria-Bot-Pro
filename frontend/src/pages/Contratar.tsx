@@ -138,6 +138,13 @@ function Checkout({
           planes={bloqueado || paso === 3 ? undefined : planes}
           onCambiarPlan={setPlanId}
           onCambiarPeriodo={setPeriodo}
+          accion={
+            paso === 1 ? (
+              <button type="submit" form="ck-datos" className="btn btn-primary btn-block ck-continuar-recibo">
+                Continuar al pago <ArrowRight size={17} />
+              </button>
+            ) : undefined
+          }
         />
       </div>
     </div>
@@ -180,7 +187,7 @@ function PasoDatos({
   }
 
   return (
-    <form onSubmit={enviar} noValidate className="ck-seccion">
+    <form id="ck-datos" onSubmit={enviar} noValidate className="ck-seccion">
       <h1 className="ck-titulo">Datos de tu organización</h1>
       <p className="muted">Con estos datos creamos tu cuenta de organizador. El acceso llega al correo que escribas.</p>
       <div className="form-grid">
@@ -223,7 +230,7 @@ function PasoDatos({
         <Link to="/#planes" className="btn btn-ghost">
           <ArrowLeft size={16} /> Ver planes
         </Link>
-        <button className="btn btn-primary btn-lg">
+        <button className="btn btn-primary btn-lg ck-continuar-form">
           Continuar al pago <ArrowRight size={17} />
         </button>
       </div>

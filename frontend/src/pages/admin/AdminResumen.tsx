@@ -46,12 +46,34 @@ export default function AdminResumen() {
       )}
 
       <div className="stats-grid">
-        <StatCard label="Organizadores" value={r.organizadores} icon={<Briefcase />} tone="navy" hint={`${r.porEstado.activa + r.porEstado.por_vencer} con el plan vigente`} />
-        <StatCard label="Ingreso mensual estimado" value={dinero(r.ingresoMensual)} icon={<DollarSign />} tone="teal" hint="Precio mensual de las cuentas vigentes" />
-        <StatCard label="Ferias en curso o próximas" value={cifra(r.feriasActivas)} icon={<CalendarDays />} tone="blue" />
-        <StatCard label="Empresas registradas" value={cifra(r.empresas)} icon={<Building2 />} tone="orange" />
-        <StatCard label="Inscripciones de visitantes" value={cifra(r.inscripciones)} icon={<Users />} tone="navy" />
+        <StatCard
+          label="Organizadores"
+          value={cifra(r.organizadores)}
+          icon={<Briefcase />}
+          hint={`${r.porEstado.activa + r.porEstado.por_vencer} vigentes`}
+          alerta={r.porEstado.vencida ? `${r.porEstado.vencida} ${r.porEstado.vencida === 1 ? 'vencida' : 'vencidas'}` : undefined}
+        />
+        <StatCard label="Ingreso mensual" value={dinero(r.ingresoMensual)} icon={<DollarSign />} hint="Estimado, cuentas vigentes" />
+        <StatCard label="Ferias activas" value={cifra(r.feriasActivas)} icon={<CalendarDays />} hint={`${r.feriasEnCurso} en curso · ${r.feriasProximas} próximas`} />
+        <StatCard label="Empresas" value={cifra(r.empresas)} icon={<Building2 />} hint={`En ${r.feriasTotal} ${r.feriasTotal === 1 ? 'feria' : 'ferias'}`} />
+        <StatCard label="Inscripciones" value={cifra(r.inscripciones)} icon={<Users />} hint={`${cifra(r.visitantes)} visitantes distintos`} />
       </div>
+
+      {r.porVencer.length > 0 && (
+        <div className="aviso-atencion" role="status">
+          <span>
+            <b>
+              {r.porVencer.length === 1 ? '1 cuenta necesita atención:' : `${r.porVencer.length} cuentas necesitan atención:`}
+            </b>{' '}
+            {r.porVencer
+              .slice(0, 3)
+              .map((o) => `${o.nombre} ${textoVencimiento(diasHasta(o.planFin)).replace(/^V/, 'v')}`)
+              .join(' · ')}
+            {r.porVencer.length > 3 && ' …'}
+          </span>
+          <Link to="/admin/organizadores">Ver organizadores</Link>
+        </div>
+      )}
 
       <div className="grid-2">
         <Card title="Cuentas por estado">

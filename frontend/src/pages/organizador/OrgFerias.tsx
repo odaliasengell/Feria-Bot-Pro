@@ -1,8 +1,9 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
-import { Building2, CalendarDays, Check, Copy, CopyPlus, ImagePlus, Link2, MapPin, Pencil, Plus, Printer, Trash2, Users } from 'lucide-react';
-import type { CanalRegistro, Feria, NuevaFeria } from '../../types';
+import { Building2, CalendarDays, Check, Copy, CopyPlus, ImagePlus, Link2, Pencil, Plus, Printer, Trash2, Users } from 'lucide-react';
+import type { CanalRegistro, Feria, NuevaFeria, RubroFeria } from '../../types';
+import { RUBROS, RUBRO_ORDEN, ordenarFerias } from '../../lib/ferias';
 import { feriasApi, miPlanApi } from '../../services/api';
 import { useAsync } from '../../lib/useAsync';
 import { cifra } from '../../lib/planes';
@@ -26,6 +27,7 @@ function nuevaVacia(): NuevaFeria {
     fechaFin: hoyISO(),
     inscripcionesAbiertas: true,
     aforo: null,
+    rubro: 'general',
   };
 }
 
@@ -96,8 +98,8 @@ export default function OrgFerias() {
   return (
     <>
       <PageHeader
-        title="Ferias"
-        subtitle="Crea las ferias y abre sus inscripciones. Los visitantes eligen a qué feria registrarse y cada feria tiene sus propias empresas y leads."
+        title="Mis ferias"
+        subtitle="Crea y administra tus ferias. Para trabajar en una, elígela con «Administrar»."
         actions={
           <button className="btn btn-primary" onClick={() => setEditando('nueva')}>
             <Plus size={17} /> Nueva feria
@@ -115,91 +117,74 @@ export default function OrgFerias() {
           </div>
         </EmptyState>
       ) : (
-        <div className="company-grid">
-          {ferias.map((f) => {
+        <ul className="ferias-lista">
+          {[...ferias].sort(ordenarFerias).map((f) => {
             const estado = estadoFeria(f);
             const esActual = actual?.id === f.id;
+            const cupo = cupoDe(f);
             return (
-              <article key={f.id} className={`company-card feria-card ${esActual ? 'is-current' : ''}`}>
-                <PortadaFeria nombre={f.nombre} portada={f.portada} portadaAlt={f.portadaAlt} className="feria-card-portada" />
-                <div className="feria-card-top">
-                  <span className={`badge tone-${estado.tone}`}>{estado.label}</span>
-                  {f.llena && <span className="badge tone-orange">Llena</span>}
-                  {esActual && <span className="chip-mini teal">Administrando</span>}
-                </div>
-                <div>
-                  <h3 className="feria-card-title">{f.nombre}</h3>
-                  <div className="feria-card-meta muted small">
-                    <span>
-                      <CalendarDays size={14} /> {rangoFechas(f.fechaInicio, f.fechaFin)}
-                    </span>
-                    {f.lugar && (
-                      <span>
-                        <MapPin size={14} /> {f.lugar}
-                      </span>
-                    )}
+              <li key={f.id} className={`feria-fila ${esActual ? 'is-current' : ''}`}>
+                <PortadaFeria nombre={f.nombre} rubro={f.rubro} portada={f.portada} portadaAlt={f.portadaAlt} variante="mini" className="feria-fila-mini" />
+                <div className="feria-fila-info">
+                  <div className="feria-fila-titulo">
+                    <strong title={f.nombre}>{f.nombre}</strong>
                   </div>
-                  {f.descripcion && <p className="feria-card-desc">{f.descripcion}</p>}
+                  <span className="feria-fila-estado">
+                    <span className={`badge tone-${estado.tone}`}>{estado.label}</span>
+                    {f.llena && <span className="badge tone-orange">Llena</span>}
+                  </span>
+                  <span className="muted small feria-fila-meta" title={f.lugar || undefined}>
+                    <span className="feria-fila-fechas">{rangoFechas(f.fechaInicio, f.fechaFin)}</span>
+                    {f.lugar && <span className="feria-fila-lugar">· {f.lugar}</span>}
+                  </span>
                 </div>
-                <div className="company-meta">
-                  <div>
-                    <b>{f.totalEmpresas}</b>
-                    <span>
-                      <Building2 size={12} /> empresas
-                    </span>
-                  </div>
-                  <div>
-                    <b>
-                      {f.totalVisitantes}
-                      {cupoDe(f) !== null && <small className="muted"> / {cifra(cupoDe(f)!)}</small>}
-                    </b>
-                    <span>
-                      <Users size={12} /> {f.aforo !== null ? 'inscritos / aforo' : cupoDe(f) !== null ? 'inscritos / plan' : 'inscritos'}
-                    </span>
-                  </div>
+                <div className="feria-fila-cifras">
+                  <span title="Inscritos">
+                    <Users size={14} /> <b>{cifra(f.totalVisitantes)}</b>
+                    {cupo !== null && <span className="muted">/{cifra(cupo)}</span>}
+                  </span>
+                  <span title="Empresas">
+                    <Building2 size={14} /> <b>{f.totalEmpresas}</b>
+                  </span>
                 </div>
-                <label className="switch-row">
-                  <input type="checkbox" checked={f.inscripcionesAbiertas} onChange={() => alternar(f)} />
+                <label className="switch-row feria-fila-switch" title="Recibir inscripciones">
+                  <input type="checkbox" checked={f.inscripcionesAbiertas} onChange={() => alternar(f)} aria-label={`Recibir inscripciones en ${f.nombre}`} />
                   <span className="switch" aria-hidden="true" />
-                  <span>Recibir inscripciones</span>
+                  <span className="solo-ancho">Inscripciones</span>
                 </label>
-                <div className="feria-card-acciones">
-                  <div className="feria-card-principal">
-                    {!esActual ? (
-                      <button
-                        className="btn btn-primary btn-sm"
-                        onClick={() => {
-                          elegir(f.id);
-                          navigate('/organizador');
-                        }}
-                      >
-                        Administrar
-                      </button>
-                    ) : (
-                      <span className="feria-seleccionada">
-                        <Check size={14} /> Seleccionada
-                      </span>
-                    )}
-                    <button className="btn btn-ghost btn-sm" onClick={() => setEnlace(f)}>
-                      <Link2 size={15} /> Enlace de registro
+                <div className="feria-fila-acciones">
+                  {!esActual ? (
+                    <button
+                      className="btn btn-primary btn-sm"
+                      onClick={() => {
+                        elegir(f.id);
+                        navigate('/organizador');
+                      }}
+                    >
+                      Administrar
                     </button>
-                  </div>
-                  <div className="feria-card-iconos">
-                    <button className="icon-btn" onClick={() => setDuplicando(f)} aria-label={`Duplicar ${f.nombre}`} title="Duplicar">
-                      <CopyPlus size={16} />
-                    </button>
-                    <button className="icon-btn" onClick={() => setEditando(f)} aria-label={`Editar ${f.nombre}`} title="Editar">
-                      <Pencil size={16} />
-                    </button>
-                    <button className="icon-btn danger" onClick={() => eliminar(f)} aria-label={`Eliminar ${f.nombre}`} title="Eliminar">
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
+                  ) : (
+                    <span className="feria-seleccionada">
+                      <Check size={14} /> Seleccionada
+                    </span>
+                  )}
+                  <button className="icon-btn" onClick={() => setEnlace(f)} aria-label={`Enlace de registro de ${f.nombre}`} title="Enlace y carteles de registro">
+                    <Link2 size={16} />
+                  </button>
+                  <button className="icon-btn" onClick={() => setDuplicando(f)} aria-label={`Duplicar ${f.nombre}`} title="Duplicar">
+                    <CopyPlus size={16} />
+                  </button>
+                  <button className="icon-btn" onClick={() => setEditando(f)} aria-label={`Editar ${f.nombre}`} title="Editar">
+                    <Pencil size={16} />
+                  </button>
+                  <button className="icon-btn danger" onClick={() => eliminar(f)} aria-label={`Eliminar ${f.nombre}`} title="Eliminar">
+                    <Trash2 size={16} />
+                  </button>
                 </div>
-              </article>
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
 
       <Modal
@@ -272,6 +257,7 @@ export function FormFeria({
     fechaFin: inicial.fechaFin,
     inscripcionesAbiertas: inicial.inscripcionesAbiertas,
     aforo: inicial.aforo,
+    rubro: inicial.rubro ?? 'general',
   });
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -316,6 +302,15 @@ export function FormFeria({
         <Field label="Lugar" hint="Los visitantes lo abren en Google Maps." opcional>
           <input className="input" value={f.lugar} onChange={set('lugar')} maxLength={255} placeholder="Ej. Centro de Convenciones, Quito" />
         </Field>
+        <Field label="Rubro" hint="Da el color y el ícono de la portada si no subes una imagen.">
+          <select className="input" value={f.rubro} onChange={(e) => setF({ ...f, rubro: e.target.value as RubroFeria })}>
+            {RUBRO_ORDEN.map((r) => (
+              <option key={r} value={r}>
+                {RUBROS[r].label}
+              </option>
+            ))}
+          </select>
+        </Field>
         <Field
           label="Aforo"
           hint={
@@ -346,6 +341,9 @@ export function FormFeria({
       <div className="feria-form-lateral">
         <SelectorPortada
           nombre={f.nombre || 'Nueva feria'}
+          rubro={f.rubro}
+          fechas={f.fechaInicio && f.fechaFin ? rangoFechas(f.fechaInicio, f.fechaFin) : ''}
+          lugar={f.lugar}
           portada={f.portada}
           portadaAlt={f.portadaAlt}
           onCambiar={(portada, portadaAlt) => setF((x) => ({ ...x, portada, portadaAlt }))}
@@ -371,11 +369,17 @@ export function FormFeria({
 /** Imagen de portada opcional: subir, cambiar o quitar, con su texto alternativo. */
 function SelectorPortada({
   nombre,
+  rubro,
+  fechas,
+  lugar,
   portada,
   portadaAlt,
   onCambiar,
 }: {
   nombre: string;
+  rubro: RubroFeria;
+  fechas: string;
+  lugar: string;
   portada: string | null;
   portadaAlt: string;
   onCambiar: (portada: string | null, portadaAlt: string) => void;
@@ -405,7 +409,8 @@ function SelectorPortada({
         Imagen de portada <span className="field-opcional">(opcional)</span>
       </span>
       <div className="portada-editor">
-        <PortadaFeria nombre={nombre} portada={portada} portadaAlt={portadaAlt} variante="detalle" />
+        {/* Vista previa: así se verá en el calendario público (con o sin foto). */}
+        <PortadaFeria nombre={nombre} rubro={rubro} fechas={fechas} lugar={lugar} conTexto portada={portada} portadaAlt={portadaAlt} />
         <div className="portada-editor-acciones">
           <button type="button" className="btn btn-outline btn-sm" onClick={() => archivoRef.current?.click()} disabled={procesando}>
             <ImagePlus size={15} /> {procesando ? 'Procesando…' : portada ? 'Cambiar imagen' : 'Subir imagen'}

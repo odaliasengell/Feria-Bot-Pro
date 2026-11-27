@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Briefcase, Building2, CalendarDays, ExternalLink, MapPin, Pencil, Search, Trash2, Users } from 'lucide-react';
+import { Briefcase, Building2, CalendarDays, ExternalLink, Pencil, Search, Trash2, Users } from 'lucide-react';
 import type { Feria, FeriaAdmin, EstadoFeria } from '../../types';
 import { adminApi, empresasApi, feriasApi, visitantesApi } from '../../services/api';
 import { useAsync } from '../../lib/useAsync';
 import { mensajeError, useToast } from '../../context/ToastContext';
 import { useConfirmar } from '../../context/ConfirmarContext';
 import { ESTADO_FERIA } from '../../lib/ferias';
-import { fechaHora, normalizar, rangoFechas } from '../../lib/utils';
+import { codigoOculto, fechaHora, normalizar, rangoFechas } from '../../lib/utils';
 import { paginaDe, useDebounce, usePaginado } from '../../lib/usePaginado';
 import { Alert, Avatar, EmptyState, Loader, Modal, PageHeader } from '../../components/ui';
 import Paginacion from '../../components/Paginacion';
@@ -124,58 +124,49 @@ export default function AdminFerias() {
               Prueba con otra búsqueda o filtro.
             </EmptyState>
           ) : (
-            <ul className="org-lista">
+            <ul className="ferias-lista">
               {paginaDe(filtradas, pagina, porPagina).map((f) => (
-                <li key={f.id}>
-                  <article className="org-card">
-                    <div className="af-fila">
-                      <PortadaFeria nombre={f.nombre} portada={null} variante="mini" />
-                      <div className="af-info">
-                        <div className="org-badges">
-                          <span className={`badge tone-${ESTADO_FERIA[f.estado].tone}`}>{ESTADO_FERIA[f.estado].label}</span>
-                          {!f.abierta && f.estado !== 'finalizada' && <span className="badge tone-gray">Inscripciones cerradas</span>}
-                          {f.llena && <span className="badge tone-orange">Llena</span>}
-                        </div>
-                        <strong>{f.nombre}</strong>
-                        <span className="muted small">
-                          <CalendarDays size={13} /> {rangoFechas(f.fechaInicio, f.fechaFin)}
-                          {f.lugar && (
-                            <>
-                              {' · '}
-                              <MapPin size={13} /> {f.lugar}
-                            </>
-                          )}
-                        </span>
-                        <span className="small">
-                          <Briefcase size={13} /> {f.organizadorNombre}
-                        </span>
-                      </div>
-                      <ul className="vf-pasada-cifras">
-                        <li>
-                          <b>{f.totalEmpresas}</b>
-                          <span>empresas</span>
-                        </li>
-                        <li>
-                          <b>{f.totalVisitantes}</b>
-                          <span>visitantes</span>
-                        </li>
-                      </ul>
-                      <div className="org-acciones">
-                        <button className="btn btn-ghost btn-sm" onClick={() => setParticipantes(f)}>
-                          <Users size={15} /> Participantes
-                        </button>
-                        <button className="btn btn-ghost btn-sm" onClick={() => abrirEdicion(f)}>
-                          <Pencil size={15} /> Editar
-                        </button>
-                        <Link className="icon-btn" to={`/ferias/${encodeURIComponent(f.id)}`} target="_blank" title="Ver página pública" aria-label="Ver página pública">
-                          <ExternalLink size={16} />
-                        </Link>
-                        <button className="icon-btn danger" onClick={() => eliminar(f)} title="Eliminar" aria-label={`Eliminar ${f.nombre}`}>
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
+                <li key={f.id} className="feria-fila af-fila-admin">
+                  <PortadaFeria nombre={f.nombre} rubro={f.rubro} portada={null} variante="mini" className="feria-fila-mini" />
+                  <div className="feria-fila-info">
+                    <div className="feria-fila-titulo">
+                      <strong title={f.nombre}>{f.nombre}</strong>
                     </div>
-                  </article>
+                    <span className="feria-fila-estado">
+                      <span className={`badge tone-${ESTADO_FERIA[f.estado].tone}`}>{ESTADO_FERIA[f.estado].label}</span>
+                      {!f.abierta && f.estado !== 'finalizada' && <span className="badge tone-gray">Inscripciones cerradas</span>}
+                      {f.llena && <span className="badge tone-orange">Llena</span>}
+                    </span>
+                    <span className="muted small feria-fila-meta" title={f.lugar || undefined}>
+                      <span className="feria-fila-fechas">{rangoFechas(f.fechaInicio, f.fechaFin)}</span>
+                      {f.lugar && <span className="feria-fila-lugar">· {f.lugar}</span>}
+                    </span>
+                    <span className="small feria-fila-meta">
+                      <Briefcase size={13} /> <span className="feria-fila-lugar">{f.organizadorNombre}</span>
+                    </span>
+                  </div>
+                  <div className="feria-fila-cifras">
+                    <span title="Empresas">
+                      <Building2 size={14} /> <b>{f.totalEmpresas}</b>
+                    </span>
+                    <span title="Visitantes inscritos">
+                      <Users size={14} /> <b>{f.totalVisitantes}</b>
+                    </span>
+                  </div>
+                  <div className="feria-fila-acciones">
+                    <button className="btn btn-outline btn-sm" onClick={() => setParticipantes(f)}>
+                      Participantes
+                    </button>
+                    <button className="icon-btn" onClick={() => abrirEdicion(f)} title="Editar" aria-label={`Editar ${f.nombre}`}>
+                      <Pencil size={16} />
+                    </button>
+                    <Link className="icon-btn" to={`/ferias/${encodeURIComponent(f.id)}`} target="_blank" title="Ver página pública" aria-label="Ver página pública">
+                      <ExternalLink size={16} />
+                    </Link>
+                    <button className="icon-btn danger" onClick={() => eliminar(f)} title="Eliminar" aria-label={`Eliminar ${f.nombre}`}>
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -277,7 +268,7 @@ function VisitantesFeria({ feriaId }: { feriaId: string }) {
               <div className="grow">
                 <strong>{v.nombre}</strong>
                 <span className="muted small">
-                  <code className="code">{v.codigo}</code> · {[v.email, v.telefono, v.ciudad].filter(Boolean).join(' · ')}
+                  <code className="code">{codigoOculto(v.codigo)}</code> · {[v.email, v.telefono, v.ciudad].filter(Boolean).join(' · ')}
                 </span>
               </div>
               <span className="small muted">{v.asistioEn ? `Entró ${fechaHora(v.asistioEn)}` : 'Sin entrada'}</span>

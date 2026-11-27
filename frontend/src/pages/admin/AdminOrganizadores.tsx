@@ -4,13 +4,9 @@ import {
   Briefcase,
   CalendarDays,
   CalendarPlus,
-  ChevronDown,
-  ChevronUp,
-  Mail,
-  MapPin,
+  ChevronRight,
   Pause,
   Pencil,
-  Phone,
   Play,
   Plus,
   Search,
@@ -27,6 +23,7 @@ import { hoyISO, normalizar, rangoFechas } from '../../lib/utils';
 import { errorEmail, errorNombre, errorPassword, errorRuc, errorTelefono, errorUrl, limpiarRuc } from '../../lib/validacion';
 import { useValidacion } from '../../lib/useValidacion';
 import { Alert, Avatar, EmptyState, Field, Loader, Modal, PageHeader } from '../../components/ui';
+import PanelLateral, { DatoPanel } from '../../components/PanelLateral';
 import PasswordInput from '../../components/PasswordInput';
 import UsoBarra from '../../components/UsoBarra';
 import Paginacion from '../../components/Paginacion';
@@ -62,6 +59,7 @@ export default function AdminOrganizadores() {
   const [q, setQ] = useState('');
   const [estado, setEstado] = useState<EstadoCuenta | ''>('');
   const [plan, setPlan] = useState<PlanId | ''>('');
+  const [viendo, setViendo] = useState<OrganizadorAdmin | null>(null);
   const [editando, setEditando] = useState<OrganizadorAdmin | 'nuevo' | null>(params.get('nuevo') ? 'nuevo' : null);
   const { pagina, setPagina, porPagina, setPorPagina } = usePaginado([q, estado, plan], 10);
   const toast = useToast();
@@ -223,20 +221,54 @@ export default function AdminOrganizadores() {
               )}
             </EmptyState>
           ) : (
-            <ul className="org-lista">
-              {paginaDe(filtrados, pagina, porPagina).map((o) => (
-                <li key={o.id}>
-                  <TarjetaOrganizador
-                    o={o}
-                    plan={planDe(o.plan)}
-                    onEditar={() => setEditando(o)}
-                    onActivo={() => cambiarActivo(o)}
-                    onRenovar={() => renovar(o)}
-                    onEliminar={() => eliminar(o)}
-                  />
-                </li>
-              ))}
-            </ul>
+            <div className="table-card">
+              <div className="table-scroll">
+                <table className="table table-compacta">
+                  <thead>
+                    <tr>
+                      <th>Organizador</th>
+                      <th>Plan</th>
+                      <th>Vigencia</th>
+                      <th>Ferias activas</th>
+                      <th aria-label="Ver detalle" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {paginaDe(filtrados, pagina, porPagina).map((o) => {
+                      const plan = planDe(o.plan);
+                      const dias = diasHasta(o.planFin);
+                      const est = ESTADO_CUENTA[o.estado];
+                      return (
+                        <tr key={o.id} className={`clickable ${o.activo ? '' : 'fila-apagada'}`} onClick={() => setViendo(o)}>
+                          <td className="celda-principal">
+                            <div className="cell-person cell-person-1linea">
+                              <Avatar nombre={o.nombre} size={32} square />
+                              <div>
+                                <strong>{o.nombre}</strong>
+                                <span>{[o.email, o.ciudad].filter(Boolean).join(' · ')}</span>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="nowrap">
+                            <span className={`badge tone-${PLAN_TONO[o.plan]}`}>{plan?.nombre ?? o.plan}</span>
+                          </td>
+                          <td className="nowrap">
+                            <span className={`badge tone-${est.tone}`}>{est.label}</span>
+                            <div className={`small ${dias != null && dias < 0 ? 'texto-rojo' : dias != null && dias <= 15 ? 'texto-naranja' : 'muted'}`}>
+                              {textoVencimiento(dias)}
+                            </div>
+                          </td>
+                          <td className="celda-uso" data-label="Ferias activas">{plan ? <UsoBarra etiqueta="" usado={o.uso.feriasActivas} limite={plan.ferias} compacta /> : '—'}</td>
+                          <td className="celda-flecha">
+                            <ChevronRight size={18} />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           )}
           <Paginacion
             pagina={pagina}
@@ -248,6 +280,22 @@ export default function AdminOrganizadores() {
             etiqueta="organizadores"
           />
         </>
+      )}
+
+      {viendo && (
+        <PanelOrganizador
+          o={organizadores.find((x) => x.id === viendo.id) ?? viendo}
+          plan={planDe(viendo.plan)}
+          onClose={() => setViendo(null)}
+          onEditar={() => setEditando(organizadores.find((x) => x.id === viendo.id) ?? viendo)}
+          onActivo={() => cambiarActivo(organizadores.find((x) => x.id === viendo.id) ?? viendo)}
+          onRenovar={() => renovar(organizadores.find((x) => x.id === viendo.id) ?? viendo)}
+          onEliminar={() => {
+            const o = viendo;
+            setViendo(null);
+            eliminar(o);
+          }}
+        />
       )}
 
       <Modal open={editando !== null} onClose={cerrarModal} title={editando === 'nuevo' ? 'Nuevo organizador' : 'Editar organizador'} className="modal-empresa">
@@ -267,9 +315,11 @@ export default function AdminOrganizadores() {
   );
 }
 
-function TarjetaOrganizador({
+/** Detalle del organizador: ficha, vigencia, uso del plan por feria y acciones. */
+function PanelOrganizador({
   o,
   plan,
+  onClose,
   onEditar,
   onActivo,
   onRenovar,
@@ -277,78 +327,37 @@ function TarjetaOrganizador({
 }: {
   o: OrganizadorAdmin;
   plan?: Plan;
+  onClose: () => void;
   onEditar: () => void;
   onActivo: () => void;
   onRenovar: () => void;
   onEliminar: () => void;
 }) {
-  const [abierto, setAbierto] = useState(false);
   const est = ESTADO_CUENTA[o.estado];
   const vigentes = o.uso.ferias.filter((f) => f.estado !== 'finalizada');
   const dias = diasHasta(o.planFin);
 
   return (
-    <article className={`org-card ${o.activo ? '' : 'is-suspendida'}`}>
-      <div className="org-card-fila">
-        <div className="org-card-id">
-          <Avatar nombre={o.nombre} size={46} square />
-          <div>
-            <strong>{o.nombre}</strong>
-            <span className="org-ruc">{o.ruc ? `RUC ${o.ruc}` : 'Sin RUC'}</span>
-            <div className="org-badges">
-              <span className={`badge tone-${PLAN_TONO[o.plan]}`}>Plan {plan?.nombre ?? o.plan}</span>
-              <span className={`badge tone-${est.tone}`}>{est.label}</span>
-            </div>
-          </div>
-        </div>
-
-        <ul className="org-contacto muted small">
-          {o.contactoNombre && <li>{o.contactoNombre}</li>}
-          <li>
-            <Mail size={13} /> <a href={`mailto:${o.email}`}>{o.email}</a>
-          </li>
-          {o.telefono && (
-            <li>
-              <Phone size={13} /> {o.telefono}
-            </li>
-          )}
-          {(o.ciudad || o.direccion) && (
-            <li>
-              <MapPin size={13} /> {[o.direccion, o.ciudad].filter(Boolean).join(', ')}
-            </li>
-          )}
-        </ul>
-
-        <div className="org-vigencia">
-          <span className="muted small">Vigencia</span>
-          <strong>{o.planInicio && o.planFin ? rangoFechas(o.planInicio, o.planFin) : 'Sin fechas'}</strong>
-          <span className={`small ${dias != null && dias < 0 ? 'texto-rojo' : dias != null && dias <= 15 ? 'texto-naranja' : 'muted'}`}>
-            {textoVencimiento(dias)}
-          </span>
-        </div>
-
-        <div className="org-uso">
-          {plan && <UsoBarra etiqueta="Ferias en curso o próximas" usado={o.uso.feriasActivas} limite={plan.ferias} />}
-          <button type="button" className="link-btn small" onClick={() => setAbierto((v) => !v)} aria-expanded={abierto} disabled={o.uso.feriasTotal === 0}>
-            {abierto ? <ChevronUp size={14} /> : <ChevronDown size={14} />}{' '}
-            {o.uso.feriasTotal === 0 ? 'Sin ferias' : `${o.uso.feriasTotal} ${o.uso.feriasTotal === 1 ? 'feria' : 'ferias'} en total`}
-          </button>
-        </div>
-
-        <div className="org-acciones">
-          <button className="btn btn-ghost btn-sm" onClick={onEditar}>
+    <PanelLateral
+      open
+      onClose={onClose}
+      titulo={o.nombre}
+      subtitulo={
+        <span className="row-gap">
+          <span className={`badge tone-${PLAN_TONO[o.plan]}`}>Plan {plan?.nombre ?? o.plan}</span>
+          <span className={`badge tone-${est.tone}`}>{est.label}</span>
+        </span>
+      }
+      pie={
+        <div className="panel-pie-acciones">
+          <button className="btn btn-primary" onClick={onEditar}>
             <Pencil size={15} /> Editar
           </button>
-          {o.uso.feriasTotal > 0 && (
-            <Link className="btn btn-ghost btn-sm" to={`/admin/ferias?organizador=${encodeURIComponent(o.id)}`}>
-              <CalendarDays size={15} /> Ferias
-            </Link>
-          )}
-          <button className="btn btn-ghost btn-sm" onClick={onRenovar} title="Renovar el plan por un año">
+          <button className="btn btn-outline" onClick={onRenovar} title="Renovar el plan por un año">
             <CalendarPlus size={15} /> Renovar
           </button>
-          <button className="icon-btn" onClick={onActivo} title={o.activo ? 'Suspender' : 'Reactivar'} aria-label={o.activo ? `Suspender a ${o.nombre}` : `Reactivar a ${o.nombre}`}>
-            {o.activo ? <Pause size={16} /> : <Play size={16} />}
+          <button className="btn btn-outline" onClick={onActivo}>
+            {o.activo ? <Pause size={15} /> : <Play size={15} />} {o.activo ? 'Suspender' : 'Reactivar'}
           </button>
           {o.uso.feriasTotal === 0 && (
             <button className="icon-btn danger" onClick={onEliminar} title="Eliminar" aria-label={`Eliminar a ${o.nombre}`}>
@@ -356,11 +365,25 @@ function TarjetaOrganizador({
             </button>
           )}
         </div>
-      </div>
+      }
+    >
+      <DatoPanel etiqueta="RUC">{o.ruc || 'Sin RUC'}</DatoPanel>
+      {o.contactoNombre && <DatoPanel etiqueta="Contacto">{o.contactoNombre}</DatoPanel>}
+      <DatoPanel etiqueta="Correo">
+        <a href={`mailto:${o.email}`}>{o.email}</a>
+      </DatoPanel>
+      {o.telefono && <DatoPanel etiqueta="Teléfono">{o.telefono}</DatoPanel>}
+      {(o.ciudad || o.direccion) && <DatoPanel etiqueta="Dirección">{[o.direccion, o.ciudad].filter(Boolean).join(', ')}</DatoPanel>}
+      <DatoPanel etiqueta="Vigencia">
+        {o.planInicio && o.planFin ? rangoFechas(o.planInicio, o.planFin) : 'Sin fechas'}
+        <div className={`small ${dias != null && dias < 0 ? 'texto-rojo' : dias != null && dias <= 15 ? 'texto-naranja' : 'muted'}`}>{textoVencimiento(dias)}</div>
+      </DatoPanel>
+      {o.notas && <DatoPanel etiqueta="Notas">{o.notas}</DatoPanel>}
 
-      {abierto && plan && (
-        <div className="org-ferias">
-          {vigentes.length === 0 && <p className="muted small">No tiene ferias en curso ni próximas.</p>}
+      {plan && (
+        <div className="panel-seccion">
+          <span className="panel-seccion-titulo">Uso del plan</span>
+          <UsoBarra etiqueta="Ferias en curso o próximas" usado={o.uso.feriasActivas} limite={plan.ferias} />
           {vigentes.map((f) => (
             <div key={f.id} className="org-feria">
               <div className="org-feria-titulo">
@@ -377,9 +400,14 @@ function TarjetaOrganizador({
               {o.uso.feriasTotal - vigentes.length} {o.uso.feriasTotal - vigentes.length === 1 ? 'feria finalizada' : 'ferias finalizadas'} (no cuentan para el plan).
             </p>
           )}
+          {o.uso.feriasTotal > 0 && (
+            <Link className="btn btn-ghost btn-sm" to={`/admin/ferias?organizador=${encodeURIComponent(o.id)}`}>
+              <CalendarDays size={15} /> Ver sus ferias
+            </Link>
+          )}
         </div>
       )}
-    </article>
+    </PanelLateral>
   );
 }
 

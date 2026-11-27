@@ -1,9 +1,11 @@
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import MomentoFeria from '../../components/MomentoFeria';
 import { ArrowRight, Building2, CalendarDays, ContactRound, Eye, Users } from 'lucide-react';
 import type { Feria } from '../../types';
 import { feriasApi } from '../../services/api';
 import { useAsync } from '../../lib/useAsync';
-import { haceCuanto, rangoFechas } from '../../lib/utils';
+import { fecha, haceCuanto, rangoFechas } from '../../lib/utils';
 import { useFeria } from '../../context/FeriaContext';
 import { ConFeria } from '../../components/FeriaSelector';
 import { Avatar, Card, EmptyState, ErrorCarga, Loader, PageHeader, StatCard } from '../../components/ui';
@@ -28,6 +30,12 @@ export default function OrgResumen() {
 function ResumenFeria({ feria }: { feria: Feria }) {
   // Todo sale de las estadísticas (cifras calculadas en la base), sin descargar las listas completas.
   const { data: stats, cargando, error, recargar } = useAsync(() => feriasApi.estadisticas(feria.id), [feria.id]);
+  // Durante la feria las cifras se refrescan solas (modo feria).
+  useEffect(() => {
+    if (feria.estado !== 'en_curso') return;
+    const t = window.setInterval(recargar, 30_000);
+    return () => window.clearInterval(t);
+  }, [feria.estado, recargar]);
 
   if (cargando && !stats) return <Loader />;
   if (!stats) return <ErrorCarga error={error ?? 'Intenta de nuevo.'} onReintentar={recargar} titulo="No pudimos cargar el resumen" />;
@@ -42,11 +50,28 @@ function ResumenFeria({ feria }: { feria: Feria }) {
         subtitle={[rangoFechas(feria.fechaInicio, feria.fechaFin), feria.lugar].filter(Boolean).join(' · ')}
       />
 
+      <MomentoFeria feria={feria} stats={stats} />
+
       <div className="stats-grid">
-        <StatCard label="Empresas" value={stats.totalEmpresas} icon={<Building2 />} tone="blue" />
-        <StatCard label="Visitantes inscritos" value={stats.totalInscritos} icon={<Users />} tone="teal" hint={feria.abierta ? 'Inscripciones abiertas' : 'Inscripciones cerradas'} />
-        <StatCard label="Leads generados" value={stats.totalLeads} icon={<ContactRound />} tone="orange" />
-        <StatCard label="Fichas consultadas" value={stats.totalVistas} icon={<Eye />} tone="navy" />
+        <StatCard label="Empresas" value={stats.totalEmpresas} icon={<Building2 />} hint={<Link to="/organizador/empresas">Ver empresas</Link>} />
+        <StatCard
+          label="Inscritos"
+          value={stats.totalInscritos}
+          icon={<Users />}
+          hint={feria.abierta ? 'Inscripciones abiertas' : 'Inscripciones cerradas'}
+        />
+        <StatCard
+          label="Leads"
+          value={stats.totalLeads || (feria.estado === 'proxima' ? null : 0)}
+          icon={<ContactRound />}
+          hint={stats.totalLeads ? 'Contactos escaneados en los stands' : `Aparecen cuando las empresas escanean en sus stands${feria.estado === 'proxima' ? `, desde el ${fecha(feria.fechaInicio)}` : ''}.`}
+        />
+        <StatCard
+          label="Fichas consultadas"
+          value={stats.totalVistas || (feria.estado === 'proxima' ? null : 0)}
+          icon={<Eye />}
+          hint={stats.totalVistas ? 'Visitantes que abrieron el QR de un stand' : 'Se cuentan cuando los visitantes abren el QR de un stand.'}
+        />
       </div>
 
       <GraficosFeria stats={stats} />
@@ -99,7 +124,7 @@ function ResumenFeria({ feria }: { feria: Feria }) {
                     <strong>{v.nombre}</strong>
                     <span>{[v.empresa, v.ciudad].filter(Boolean).join(' · ')}</span>
                   </div>
-                  <small className="muted">{haceCuanto(v.creadoEn)}</small>
+                  <small className="muted">{haceCuanto(v.inscritoEn ?? v.creadoEn)}</small>
                 </li>
               ))}
             </ul>

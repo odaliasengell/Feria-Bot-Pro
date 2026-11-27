@@ -29,15 +29,41 @@ export function Card({ children, className = '', title, action }: { children: Re
   );
 }
 
-export function StatCard({ label, value, icon, tone = 'navy', hint }: { label: string; value: ReactNode; icon: ReactNode; tone?: Tone; hint?: string }) {
+/**
+ * Indicador: etiqueta en texto gris con su ícono, el número grande y una línea que lo explica. El color se reserva
+ * para lo que pide atención (`alerta` en la línea de contexto). Sin dato todavía (`value` null) se muestra «—».
+ */
+export function StatCard({
+  label,
+  value,
+  icon,
+  hint,
+  alerta,
+}: {
+  label: string;
+  value: ReactNode;
+  icon: ReactNode;
+  /** @deprecated El color ya no se usa en la etiqueta; se mantiene para no romper llamadas existentes. */
+  tone?: Tone;
+  hint?: ReactNode;
+  /** Parte de la línea de contexto que pide atención (en rojo), p. ej. «1 vencida». */
+  alerta?: ReactNode;
+}) {
+  const vacio = value === null || value === undefined;
   return (
-    <div className={`stat tone-${tone}`}>
+    <div className="stat">
       <div className="stat-top">
-        <span className="stat-tag">{label}</span>
         <span className="stat-icon">{icon}</span>
+        <span className="stat-label">{label}</span>
       </div>
-      <div className="stat-value">{value}</div>
-      {hint && <div className="stat-hint">{hint}</div>}
+      <div className={`stat-value ${vacio ? 'is-vacio' : ''}`}>{vacio ? '—' : value}</div>
+      {(hint || alerta) && (
+        <div className="stat-hint">
+          {hint}
+          {hint && alerta && ' · '}
+          {alerta && <span className="stat-alerta">{alerta}</span>}
+        </div>
+      )}
     </div>
   );
 }

@@ -64,7 +64,7 @@ export default function QRScanner({ onResult, activo }: Props) {
   }, [activo, elId]);
 
   return (
-    <div className="scanner">
+    <div className={`scanner ${error ? 'is-sin-camara' : ''}`}>
       <div id={elId} className="scanner-video" />
       {activo && !error && (
         <div className="scanner-overlay" aria-hidden>
@@ -77,9 +77,9 @@ export default function QRScanner({ onResult, activo }: Props) {
       )}
       {(error || !activo) && (
         <div className="scanner-placeholder">
-          {error ? <CameraOff size={36} /> : <ScanLine size={36} />}
+          {error ? <CameraOff size={28} /> : <ScanLine size={36} />}
           <p>{error ?? 'Escáner en pausa'}</p>
-          {error && <small>Puedes ingresar el código manualmente.</small>}
+          {error && <small>Escribe el código de la tarjeta aquí abajo.</small>}
         </div>
       )}
     </div>

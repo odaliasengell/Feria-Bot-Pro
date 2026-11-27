@@ -108,7 +108,7 @@ export default function VisitanteFerias() {
             {disponibles.map((f) => (
               <li key={f.id}>
                 <article className="vf-card">
-                  <PortadaFeria nombre={f.nombre} portada={f.portada} portadaAlt={f.portadaAlt} className="vf-portada" />
+                  <PortadaFeria nombre={f.nombre} rubro={f.rubro} portada={f.portada} portadaAlt={f.portadaAlt} className="vf-portada" />
                   <div className="vf-cuerpo">
                     <span className={`badge tone-${ESTADO_FERIA[f.estado].tone}`}>{ESTADO_FERIA[f.estado].label}</span>
                     <h3>{f.nombre}</h3>
@@ -158,7 +158,7 @@ function TarjetaVigente({ feria: f, leads, vistas }: { feria: Feria; leads: numb
   const est = ESTADO_FERIA[f.estado];
   return (
     <article className="vf-card">
-      <PortadaFeria nombre={f.nombre} portada={f.portada} portadaAlt={f.portadaAlt} className="vf-portada" />
+      <PortadaFeria nombre={f.nombre} rubro={f.rubro} portada={f.portada} portadaAlt={f.portadaAlt} className="vf-portada" />
       <div className="vf-cuerpo">
         <div className="feria-sel-badges">
           <span className={`badge tone-${est.tone}`}>{est.label}</span>
@@ -201,7 +201,7 @@ function FilaHistorial({
   return (
     <article className={`vf-pasada ${abierto ? 'is-abierta' : ''}`}>
       <div className="vf-pasada-fila">
-        <PortadaFeria nombre={f.nombre} portada={f.portada} portadaAlt={f.portadaAlt} variante="mini" />
+        <PortadaFeria nombre={f.nombre} rubro={f.rubro} portada={f.portada} portadaAlt={f.portadaAlt} variante="mini" />
         <div className="vf-pasada-info">
           <strong>{f.nombre}</strong>
           <span className="muted small">
@@ -243,9 +243,11 @@ function FilaHistorial({
                           {l.empresa.rubro} · Stand {l.empresa.stand}
                         </span>
                         <div className="cell-contact inline">
-                          <a href={`mailto:${l.empresa.email}`}>
-                            <Mail size={13} /> {l.empresa.email}
-                          </a>
+                          {l.empresa.emailContacto && (
+                            <a href={`mailto:${l.empresa.emailContacto}`}>
+                              <Mail size={13} /> {l.empresa.emailContacto}
+                            </a>
+                          )}
                           {l.empresa.telefono && (
                             <a href={`tel:${l.empresa.telefono}`}>
                               <Phone size={13} /> {l.empresa.telefono}

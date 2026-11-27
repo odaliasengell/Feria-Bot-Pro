@@ -80,14 +80,13 @@ export default function EmpresaEscanear() {
       <PageHeader title="Escanear visitante" subtitle="Apunta la cámara al QR de la tarjeta del visitante y califica el contacto." />
 
       <div className={`scan-layout ${estado.paso !== 'escaneando' ? 'is-result' : ''}`}>
-        <div className="scan-col">
+        <div className="scan-col scan-estacion">
           <QRScanner activo={estado.paso === 'escaneando'} onResult={procesar} />
           <form className="manual" onSubmit={enviarManual}>
             <Keyboard size={18} className="muted" />
-            <input className="input" value={manual} onChange={(e) => setManual(e.target.value)} placeholder="O escribe el código: FB-XXXXXX" />
+            <input className="input" value={manual} onChange={(e) => setManual(e.target.value)} placeholder="o escribe FB-XXXXXX" aria-label="Código de la tarjeta" />
             <button className="btn btn-primary" disabled={!manual.trim()}>Buscar</button>
           </form>
-          <p className="muted small center">Solo se aceptan visitantes inscritos en tu feria. Demo: FB-7K3PQX, FB-M4R8TZ o FB-C5P4RN</p>
         </div>
 
         <div className="scan-col">
@@ -100,6 +99,7 @@ export default function EmpresaEscanear() {
                 <li>Revisa sus datos y elige el seguimiento que necesita.</li>
                 <li>Guarda: el contacto queda como lead de tu empresa.</li>
               </ol>
+              <p className="muted small scan-hint-pie">Solo se aceptan visitantes inscritos en tu feria.</p>
             </div>
           )}
 

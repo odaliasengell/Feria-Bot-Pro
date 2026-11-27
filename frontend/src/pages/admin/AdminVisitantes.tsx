@@ -6,7 +6,7 @@ import { useAsync } from '../../lib/useAsync';
 import { mensajeError, useToast } from '../../context/ToastContext';
 import { useConfirmar } from '../../context/ConfirmarContext';
 import { ESTADO_FERIA } from '../../lib/ferias';
-import { fecha, fechaHora, rangoFechas } from '../../lib/utils';
+import { codigoOculto, fecha, fechaHora, rangoFechas } from '../../lib/utils';
 import { descargarExcel } from '../../lib/excel';
 import { useDebounce, usePaginado } from '../../lib/usePaginado';
 import { Alert, Avatar, EmptyState, Loader, Modal, PageHeader } from '../../components/ui';
@@ -99,12 +99,11 @@ export default function AdminVisitantes() {
             <EmptyState icon={<Users />} title={busqueda ? 'Sin resultados' : 'Aún no hay visitantes'} />
           ) : (
             <div className="table-scroll">
-              <table className="table">
+              <table className="table table-compacta">
                 <thead>
                   <tr>
                     <th>Visitante</th>
                     <th>Código</th>
-                    <th>Contacto</th>
                     <th className="num">Ferias</th>
                     <th>Consentimiento</th>
                     <th />
@@ -112,37 +111,32 @@ export default function AdminVisitantes() {
                 </thead>
                 <tbody>
                   {data.items.map((v) => (
-                    <tr key={v.id}>
-                      <td>
-                        <div className="cell-person">
-                          <Avatar nombre={v.nombre} size={34} />
+                    <tr key={v.id} className="clickable" onClick={() => setViendo(v)}>
+                      <td className="celda-principal">
+                        <div className="cell-person cell-person-1linea">
+                          <Avatar nombre={v.nombre} size={32} />
                           <div>
                             <strong>{v.nombre}</strong>
-                            <span>{[v.empresa, v.ciudad].filter(Boolean).join(' · ') || '—'}</span>
+                            <span>{[v.email, v.telefono].filter(Boolean).join(' · ') || [v.empresa, v.ciudad].filter(Boolean).join(' · ') || '—'}</span>
                           </div>
                         </div>
                       </td>
                       <td className="nowrap">
-                        <code className="code">{v.codigo}</code>
+                        <code className="code">{codigoOculto(v.codigo)}</code>
                       </td>
-                      <td>
-                        <div className="cell-contact">
-                          {v.email && <span>{v.email}</span>}
-                          {v.telefono && <span>{v.telefono}</span>}
-                        </div>
-                      </td>
-                      <td className="num">{v.ferias}</td>
-                      <td className="nowrap small">
+                      <td className="num" data-label="Ferias">{v.ferias}</td>
+                      <td className="small">
                         {v.politicaAceptadaEn ? (
-                          <>
-                            {fecha(v.politicaAceptadaEn)} <span className="muted">· v{v.politicaVersion}</span>
-                          </>
+                          <span className="celda-dos-lineas">
+                            <span className="nowrap">{fecha(v.politicaAceptadaEn)}</span>
+                            <span className="muted nowrap">v{v.politicaVersion}</span>
+                          </span>
                         ) : (
                           <span className="muted">—</span>
                         )}
                       </td>
                       <td>
-                        <div className="row-actions">
+                        <div className="row-actions" onClick={(e) => e.stopPropagation()}>
                           <button className="btn btn-ghost btn-sm" onClick={() => setViendo(v)}>
                             <Eye size={15} /> Ver
                           </button>

@@ -1,4 +1,6 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import Isotipo from './Isotipo';
 import { Check, Sparkles } from 'lucide-react';
 import type { Periodo, Plan, PlanId } from '../types';
 import { cifra, dinero } from '../lib/planes';
@@ -13,7 +15,7 @@ export function CabeceraCheckout({ paso }: { paso: 1 | 2 | 3 }) {
     <header className="ck-cabecera">
       <div className="ck-cabecera-inner">
         <Link to="/" className="brand">
-          <img src="/logo-64.png" alt="" width={32} height={32} />
+          <Isotipo size={32} />
           <span>
             FeriaBot <b>Pro</b>
           </span>
@@ -56,12 +58,15 @@ export function Recibo({
   planes,
   onCambiarPlan,
   onCambiarPeriodo,
+  accion,
 }: {
   plan: Plan;
   periodo: Periodo;
   planes?: Plan[];
   onCambiarPlan?: (id: PlanId) => void;
   onCambiarPeriodo?: (p: Periodo) => void;
+  /** Botón bajo el total (p. ej. «Continuar al pago»), para no tener que bajar hasta el final del formulario. */
+  accion?: ReactNode;
 }) {
   const anual = periodo === 'anual';
   const base = anual ? plan.precioMensual * 12 : plan.precioMensual;
@@ -76,7 +81,7 @@ export function Recibo({
       <div className="ck-recibo-caja">
         <div className="ck-recibo-plan">
           <span className="ck-recibo-marca">
-            <img src="/logo-64.png" alt="" width={24} height={24} /> FeriaBot <b>Pro</b>
+            <Isotipo size={24} /> FeriaBot <b>Pro</b>
           </span>
           <span className="ck-recibo-sep" aria-hidden />
           <span className="ck-recibo-nombre">
@@ -121,12 +126,18 @@ export function Recibo({
             <li>
               <Check size={17} /> {cifra(plan.visitantesPorFeria)} visitantes por feria
             </li>
-            {INCLUYE.map((t) => (
-              <li key={t}>
-                <Check size={17} /> {t}
-              </li>
-            ))}
           </ul>
+          {/* El resto de lo incluido, plegado: así el total y el botón quedan en la primera pantalla. */}
+          <details className="ck-recibo-incluye">
+            <summary>Ver todo lo que incluye</summary>
+            <ul>
+              {INCLUYE.map((t) => (
+                <li key={t}>
+                  <Check size={17} /> {t}
+                </li>
+              ))}
+            </ul>
+          </details>
         </div>
       </div>
 
@@ -148,6 +159,7 @@ export function Recibo({
           </dd>
         </div>
       </dl>
+      {accion}
       <p className="ck-recibo-pie">Vigente {rangoFechas(hoy(), sumarMeses(anual ? 12 : 1))} desde que se confirme el pago.</p>
     </aside>
   );
