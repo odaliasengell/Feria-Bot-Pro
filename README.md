@@ -440,10 +440,13 @@ La lista completa con valores por defecto está en [`backend/README.md`](backend
 | Contraseñas | **bcrypt** con sal; mínimo 8 caracteres con letras y números |
 | Datos sensibles | **AES-256-GCM** para teléfonos, comprobantes de pago e IP (cifrado transparente al guardar y leer) |
 | Códigos por correo | **HMAC-SHA256**, vencen a los 10 minutos y admiten 5 intentos |
-| Sesiones | **JWT HS256** con vencimiento |
+| Sesiones | **JWT HS256** atado a una sesión guardada en la base: al cerrar sesión, cambiar la contraseña o suspender la cuenta el token deja de servir al instante. El personal se desconecta tras 30 minutos sin actividad (Super Administrador: 15), con aviso 2 minutos antes |
+| Visitantes | El código de la tarjeta permite ver la tarjeta; editar o borrar la cuenta pide confirmar el correo con un código |
+| Datos públicos | La ficha pública de una empresa no muestra su correo de acceso ni su RUC (tiene un correo de contacto aparte); el visitante no ve las notas ni la calificación que la empresa escribe sobre él |
+| Registro de accesos | Ingresos, salidas, intentos fallidos, bloqueos y cambios de contraseña o correo quedan en *Registros* del Super Administrador |
 | Inyección SQL | SQLAlchemy con parámetros; ningún dato del usuario se concatena en SQL |
 | XSS | React escapa todo; el backend solo acepta enlaces `http(s)` e imágenes JPG, PNG o WebP |
-| Fuerza bruta | Bloqueo de la cuenta 15 minutos tras 5 contraseñas incorrectas, límites por IP y límite general de 300 peticiones por minuto (Redis opcional) |
+| Fuerza bruta | Bloqueo de la cuenta 15 minutos tras 5 contraseñas incorrectas, límite por correo para los códigos, límites por IP holgados (en una feria todos comparten el wifi) y límite general de 300 peticiones por minuto (Redis opcional). El login tarda lo mismo exista o no el correo |
 | Spam | Campo trampa (honeypot) en formularios públicos |
 | Validación | Todo dato se valida también en el backend (Pydantic), con mensajes en español |
 | Transporte | HTTPS con HSTS en producción y cabeceras de seguridad (CSP, X-Frame-Options, etc.) |
@@ -515,6 +518,12 @@ Lista de verificación:
 
 1. **Servidor**: backend con Uvicorn detrás de un proxy (Render, Railway, VPS con nginx) y frontend compilado
    (`npm run build`, carpeta `dist`) en un hosting estático (Vercel, Netlify) o en el mismo servidor.
+   Comando de arranque detrás de un proxy (en Render, *Start Command*):
+   ```bash
+   uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips "*"
+   ```
+   Sin `--proxy-headers` el backend ve la IP del proxy en lugar de la del visitante: los límites por IP y los
+   registros quedarían con la misma IP para todos.
 2. **`.env` del servidor** (nunca copies el de tu computadora):
    ```ini
    ENTORNO=produccion

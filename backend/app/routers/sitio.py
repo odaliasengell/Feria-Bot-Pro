@@ -20,7 +20,10 @@ PAGINAS = [
     ("/ferias", "daily", "0.9"),
     ("/registro", "weekly", "0.8"),
     ("/contratar", "monthly", "0.7"),
+    ("/soluciones", "monthly", "0.7"),
+    ("/ayuda", "monthly", "0.6"),
     ("/nosotros", "monthly", "0.6"),
+    ("/contacto", "monthly", "0.5"),
     ("/privacidad", "yearly", "0.3"),
     ("/tratamiento-datos", "yearly", "0.3"),
     ("/aviso-legal", "yearly", "0.3"),
@@ -28,7 +31,7 @@ PAGINAS = [
 ]
 
 # Zonas privadas o sin valor para un buscador.
-PRIVADAS = ["/organizador", "/empresa", "/visitante", "/ingresar", "/recuperar", "/api/"]
+PRIVADAS = ["/organizador", "/empresa", "/visitante", "/admin", "/ingresar", "/recuperar", "/api/"]
 
 
 def _base() -> str:

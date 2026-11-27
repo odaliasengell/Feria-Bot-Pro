@@ -13,7 +13,7 @@ from .errores import traducir
 from .limites import permitir_peticion
 from .database import Base, SessionLocal, engine
 from .migraciones import migrar
-from .routers import admin, auth, demo, empresas, ferias, leads, legal, sitio, solicitudes, visitantes, vistas
+from .routers import admin, auth, contacto, demo, empresas, ferias, leads, legal, sitio, solicitudes, visitantes, vistas
 from .planes import crear_planes_iniciales
 from .seed import crear_organizador_inicial, crear_superadmin_inicial
 
@@ -117,7 +117,7 @@ async def error_inesperado(request: Request, exc: Exception):
     return JSONResponse(status_code=500, content={"detail": "Ocurrió un error inesperado en el servidor. Intenta de nuevo en unos segundos."})
 
 
-for r in (auth, admin, solicitudes, ferias, empresas, visitantes, leads, vistas, demo, legal, sitio):
+for r in (auth, admin, solicitudes, contacto, ferias, empresas, visitantes, leads, vistas, demo, legal, sitio):
     app.include_router(r.router)
 
 

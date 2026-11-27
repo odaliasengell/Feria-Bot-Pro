@@ -314,6 +314,19 @@ def enviar_aviso_solicitud(destino: str, nombre: str, plan: str, periodo: str, m
     )
 
 
+def enviar_mensaje_contacto(
+    destino: str, nombre: str, email: str, telefono: str, empresa: str, asunto: str, mensaje: str
+) -> None:
+    """Al correo comercial: mensaje nuevo del formulario de Contacto (también queda en el panel)."""
+    e = html_lib.escape
+    datos = " · ".join(e(x) for x in [email, telefono, empresa] if x)
+    _enviar_simple(
+        destino, f"Contacto web: {asunto} · {nombre}", f"Nuevo mensaje: {e(asunto)}",
+        [f"<strong>{e(nombre)}</strong> ({datos}) escribió:", e(mensaje).replace("\n", "<br>")],
+        ("Ver mensajes", f"{settings.frontend_url.rstrip('/')}/admin/mensajes"),
+    )
+
+
 def enviar_solicitud_rechazada(destino: str, nombre: str, plan: str, motivo: str) -> None:
     e = html_lib.escape
     _enviar_simple(
