@@ -1,5 +1,15 @@
 import type { Calificacion, EstadoLead, Role } from '../types';
 
+/**
+ * Código de la tarjeta a medias para las tablas: «FB-KE7UQX» → «FB-KE••QX». Con el código completo se puede ver la
+ * tarjeta de esa persona, así que en las listas no se muestra entero (sí en la ficha del visitante, que queda
+ * registrada).
+ */
+export function codigoOculto(codigo: string): string {
+  const m = /^(FB-)?(.{2})(.*)(.{2})$/.exec(codigo);
+  return m ? `${m[1] ?? ''}${m[2]}${'•'.repeat(m[3]!.length)}${m[4]}` : codigo;
+}
+
 /** Ruta del panel de cada rol. El del Super Administrador es /admin (no /superadmin). */
 export function rutaPanel(role: Role): string {
   return role === 'superadmin' ? '/admin' : `/${role}`;
@@ -197,3 +207,16 @@ export function redimensionarImagen(file: File, max = 900, jpeg = false): Promis
     reader.readAsDataURL(file);
   });
 }
+
+/** «10:42» (hora local). */
+export function horaCorta(iso: string): string {
+  return new Date(iso).toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' });
+}
+
+/** Nombre de cada rol como lo ve el usuario. */
+export const ROL_LABEL: Record<Role, string> = {
+  organizador: 'Organizador',
+  empresa: 'Empresa participante',
+  visitante: 'Visitante',
+  superadmin: 'Super Administrador',
+};

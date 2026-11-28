@@ -13,6 +13,10 @@ import type {
   EstadoFeria,
   EstadoLead,
   EstadisticasFeria,
+  DatosContacto,
+  MensajeContacto,
+  NuevoMensajeContacto,
+  PaginaMensajes,
   CanalRegistro,
   Feria,
   FeriaPublica,
@@ -44,8 +48,10 @@ import type {
   VisitanteAdminDetalle,
   VisitanteAdminFila,
   PaginaLeads,
+  PaginaLeadsPorVisitante,
   PaginaVisitantes,
   ResultadoImportacion,
+  MiCuenta,
   Session,
   UsuarioEmpresa,
   SlugLegal,
@@ -53,6 +59,8 @@ import type {
   VistaDetalle,
   VistaFicha,
 } from '../types';
+
+import { SIN_CONEXION, mensajeDeError } from '../lib/mensajesError';
 
 const API_URL = (import.meta.env.VITE_API_URL || `${window.location.protocol}//${window.location.hostname}:8000`).replace(/\/$/, '');
 
@@ -98,15 +106,14 @@ async function pedir<T>(metodo: string, ruta: string, cuerpo?: unknown, query?: 
   try {
     res = await fetch(url, { method: metodo, headers, body: cuerpo === undefined ? undefined : esFormulario ? cuerpo : JSON.stringify(cuerpo) });
   } catch {
-    throw new ApiError('No se pudo conectar con el servidor. Revisa que el backend esté encendido.', 0);
+    throw new ApiError(SIN_CONEXION, 0);
   }
 
   if (res.status === 204) return undefined as T;
   const datos = await res.json().catch(() => null);
   if (!res.ok) {
     if (res.status === 401 && token) alExpirar?.();
-    const detalle = datos?.detail;
-    throw new ApiError(typeof detalle === 'string' ? detalle : `Error ${res.status}`, res.status);
+    throw new ApiError(mensajeDeError(res.status, datos?.detail), res.status);
   }
   return datos as T;
 }
@@ -126,12 +133,12 @@ async function descargar(ruta: string, query: Query, nombrePorDefecto: string): 
   try {
     res = await fetch(API_URL + ruta + (qs ? `?${qs}` : ''), { headers });
   } catch {
-    throw new ApiError('No se pudo conectar con el servidor. Revisa que el backend esté encendido.', 0);
+    throw new ApiError(SIN_CONEXION, 0);
   }
   if (!res.ok) {
     if (res.status === 401 && token) alExpirar?.();
     const datos = await res.json().catch(() => null);
-    throw new ApiError(typeof datos?.detail === 'string' ? datos.detail : `Error ${res.status}`, res.status);
+    throw new ApiError(mensajeDeError(res.status, datos?.detail), res.status);
   }
 
   const disp = res.headers.get('Content-Disposition') ?? '';
@@ -183,11 +190,19 @@ export const authApi = {
   recuperarCambiar: (email: string, role: RolConPassword, codigo: string, password: string) =>
     pedir<AuthRespuesta>('POST', '/auth/recuperar/cambiar', { email, role, codigo, password }),
   yo: () => pedir<Session>('GET', '/auth/me'),
+  /** Alarga la sesión mientras la persona está activa (el personal se cierra tras unos minutos sin actividad). */
+  renovar: () => pedir<AuthRespuesta>('POST', '/auth/renovar'),
+  /** Cierra la sesión también en el servidor: el token deja de servir. */
+  salir: (motivo?: string) => pedir<void>('POST', '/auth/salir', undefined, { motivo }),
   /** Organizador o empresa: cambia la contraseña confirmando la actual (204). */
   cambiarPassword: (passwordActual: string, passwordNueva: string) =>
     pedir<void>('POST', '/auth/cambiar-password', { passwordActual, passwordNueva }),
   /** Organizador o empresa: cambia el correo de ingreso confirmando la contraseña. Devuelve una sesión nueva para `login()`. */
   cambiarCorreo: (email: string, password: string) => pedir<AuthRespuesta>('POST', '/auth/cambiar-correo', { email, password }),
+  /** Personal: correo de ingreso y sesiones abiertas en otros equipos. */
+  cuenta: () => pedir<MiCuenta>('GET', '/auth/cuenta'),
+  /** Personal: cierra la cuenta en los demás equipos (esta sesión sigue). */
+  cerrarOtras: () => pedir<void>('POST', '/auth/cerrar-otras'),
 };
 
 export const feriasApi = {
@@ -345,6 +360,18 @@ export const leadsApi = {
       porPagina: String(filtro.porPagina),
     }),
 
+  /** Organizador: una fila por visitante con las empresas que lo registraron. */
+  porVisitante: (filtro: FiltroLeads & { feriaId: string; pagina: number; porPagina: number }) =>
+    pedir<PaginaLeadsPorVisitante>('GET', '/leads/por-visitante', undefined, {
+      feriaId: filtro.feriaId,
+      empresaId: filtro.empresaId,
+      q: filtro.q?.trim(),
+      calificacion: filtro.calificacion,
+      estado: filtro.estado,
+      pagina: String(filtro.pagina),
+      porPagina: String(filtro.porPagina),
+    }),
+
   obtener: (empresaId: string, visitanteId: string) =>
     oNull(pedir<Lead>('GET', `/leads/${encodeURIComponent(empresaId)}/${encodeURIComponent(visitanteId)}`)),
 
@@ -408,6 +435,11 @@ export const adminApi = {
   guardarTransferencia: (datos: DatosTransferencia) => pedir<DatosTransferencia>('PUT', '/admin/pago/transferencia', datos),
   solicitudes: (estado?: EstadoSolicitud) => pedir<SolicitudPlan[]>('GET', '/admin/solicitudes', undefined, { estado }),
   solicitudesPendientes: () => pedir<number>('GET', '/admin/solicitudes/pendientes'),
+  /** Mensajes del formulario de Contacto (con cuántos faltan por leer). */
+  mensajes: (pagina = 1, porPagina = 25) =>
+    pedir<PaginaMensajes>('GET', '/admin/contacto/mensajes', undefined, { pagina: String(pagina), porPagina: String(porPagina) }),
+  marcarMensaje: (id: string, leido: boolean) => pedir<MensajeContacto>('PATCH', `/admin/contacto/mensajes/${encodeURIComponent(id)}`, { leido }),
+  guardarContacto: (datos: DatosContacto) => pedir<DatosContacto>('PUT', '/admin/contacto/datos', datos),
   comprobante: (id: string) => pedir<{ comprobante: string | null }>('GET', `/admin/solicitudes/${encodeURIComponent(id)}/comprobante`),
   /** Pago confirmado: crea la cuenta del organizador y le envía su acceso. */
   aprobarSolicitud: (id: string) => pedir<OrganizadorAdmin>('POST', `/admin/solicitudes/${encodeURIComponent(id)}/aprobar`),
@@ -440,6 +472,13 @@ export const adminApi = {
 };
 
 /** Público: planes visibles con sus precios (página principal) y contratación por transferencia. */
+/** Contacto comercial: datos públicos y formulario de la web. */
+export const contactoApi = {
+  datos: () => pedir<DatosContacto>('GET', '/contacto/datos'),
+  enviar: (datos: NuevoMensajeContacto, empresaWeb = '') =>
+    pedir<{ ok: boolean }>('POST', '/contacto', { ...datos, aceptaPolitica: true, empresaWeb }),
+};
+
 export const planesApi = {
   listar: () => pedir<Plan[]>('GET', '/planes'),
   /** Cuenta bancaria donde se transfiere. */

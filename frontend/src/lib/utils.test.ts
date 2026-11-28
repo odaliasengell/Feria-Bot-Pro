@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { leerQrStand, leerQrVisitante, iniciales, normalizar, qrVisitante, rutaPanel } from './utils';
+import { codigoOculto, leerQrStand, leerQrVisitante, iniciales, normalizar, qrVisitante, rutaPanel } from './utils';
 import { cifra, dinero, textoVencimiento, tonoUso } from './planes';
 
 describe('QR del visitante (lo escanea la empresa)', () => {
@@ -43,4 +43,10 @@ describe('planes', () => {
 describe('rutaPanel («Ir a mi panel»)', () => {
   it('el Super Administrador va a /admin', () => expect(rutaPanel('superadmin')).toBe('/admin'));
   it.each(['organizador', 'empresa', 'visitante'] as const)('%s va a /%s', (rol) => expect(rutaPanel(rol)).toBe(`/${rol}`));
+});
+
+describe('codigoOculto (código de la tarjeta en las tablas)', () => {
+  it('oculta el centro', () => expect(codigoOculto('FB-KE7UQX')).toBe('FB-KE••QX'));
+  it('no deja ver el código completo', () => expect(codigoOculto('FB-KE7UQX')).not.toContain('7U'));
+  it('sin prefijo', () => expect(codigoOculto('ABCDEF')).toBe('AB••EF'));
 });

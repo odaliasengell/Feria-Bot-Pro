@@ -39,6 +39,11 @@ const AdminSolicitudes = lazy(() => import('./pages/admin/AdminSolicitudes'));
 const AdminFerias = lazy(() => import('./pages/admin/AdminFerias'));
 const AdminVisitantes = lazy(() => import('./pages/admin/AdminVisitantes'));
 const AdminRegistros = lazy(() => import('./pages/admin/AdminRegistros'));
+const AdminMensajes = lazy(() => import('./pages/admin/AdminMensajes'));
+const Soluciones = lazy(() => import('./pages/Soluciones'));
+const Contacto = lazy(() => import('./pages/Contacto'));
+const AyudaPublica = lazy(() => import('./pages/Ayuda'));
+const AyudaPanel = lazy(() => import('./pages/Ayuda').then((m) => ({ default: m.AyudaPanel })));
 const Contratar = lazy(() => import('./pages/Contratar'));
 const ResultadoPago = lazy(() => import('./pages/ResultadoPago'));
 
@@ -62,6 +67,9 @@ export default function App() {
       <Route path="/ferias" element={<Ferias />} />
       <Route path="/ferias/:id" element={<FeriaDetalle />} />
       <Route path="/nosotros" element={<Nosotros />} />
+      <Route path="/soluciones" element={<Soluciones />} />
+      <Route path="/contacto" element={<Contacto />} />
+      <Route path="/ayuda" element={<AyudaPublica />} />
       <Route path="/contratar" element={<Contratar />} />
       <Route path="/contratar/resultado" element={<ResultadoPago />} />
       <Route path="/privacidad" element={<Legal slug="privacidad" />} />
@@ -86,6 +94,7 @@ export default function App() {
         <Route path="acceso" element={<OrgAcceso />} />
         <Route path="leads" element={<OrgLeads />} />
         <Route path="perfil" element={<Perfil />} />
+        <Route path="ayuda" element={<AyudaPanel />} />
       </Route>
 
       <Route path="/empresa" element={<RequireRole role="empresa"><AppLayout role="empresa" /></RequireRole>}>
@@ -94,6 +103,7 @@ export default function App() {
         <Route path="ficha" element={<EmpresaFicha />} />
         <Route path="equipo" element={<EmpresaEquipo />} />
         <Route path="perfil" element={<Perfil />} />
+        <Route path="ayuda" element={<AyudaPanel />} />
       </Route>
 
       <Route path="/admin" element={<RequireRole role="superadmin"><AppLayout role="superadmin" /></RequireRole>}>
@@ -103,9 +113,11 @@ export default function App() {
         <Route path="ferias" element={<AdminFerias />} />
         <Route path="visitantes" element={<AdminVisitantes />} />
         <Route path="registros" element={<AdminRegistros />} />
+        <Route path="mensajes" element={<AdminMensajes />} />
         <Route path="planes" element={<AdminPlanes />} />
         <Route path="usuarios" element={<AdminUsuarios />} />
         <Route path="perfil" element={<Perfil />} />
+        <Route path="ayuda" element={<AyudaPanel />} />
       </Route>
 
       <Route path="/visitante" element={<RequireRole role="visitante"><AppLayout role="visitante" /></RequireRole>}>
@@ -113,6 +125,7 @@ export default function App() {
         <Route path="ferias" element={<VisitanteFerias />} />
         <Route path="escanear" element={<VisitanteEscanear />} />
         <Route path="cuenta" element={<VisitanteCuenta />} />
+        <Route path="ayuda" element={<AyudaPanel />} />
       </Route>
 
       <Route path="*" element={<NoEncontrada />} />

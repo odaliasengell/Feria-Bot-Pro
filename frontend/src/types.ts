@@ -4,11 +4,15 @@ export type Role = 'organizador' | 'visitante' | 'empresa' | 'superadmin';
 /** Calculado por el backend según las fechas: antes del inicio, entre inicio y fin, o después del fin. */
 export type EstadoFeria = 'proxima' | 'en_curso' | 'finalizada';
 
+/** Sector de la feria: da el color y el ícono de la portada generada (lib/ferias.ts → RUBROS). */
+export type RubroFeria = 'general' | 'construccion' | 'gastronomia' | 'salud' | 'educacion' | 'tecnologia' | 'moda' | 'turismo' | 'agro';
+
 export interface Feria {
   id: string;
   nombre: string;
   descripcion: string;
   lugar: string;
+  rubro: RubroFeria;
   /** Imagen de portada (data URL o URL https); null = se muestra la portada de respaldo. */
   portada: string | null;
   /** Texto alternativo de la portada. */
@@ -74,7 +78,10 @@ export interface Empresa {
   descripcion: string;
   servicios: string[];
   contactoNombre: string;
+  /** Correo de acceso al panel. Solo llega a quien administra la empresa; nunca en la ficha pública. */
   email: string;
+  /** Correo que se muestra en la ficha pública (opcional, distinto del de acceso). */
+  emailContacto?: string | null;
   telefono: string;
   sitioWeb?: string;
   stand: string;
@@ -117,7 +124,8 @@ export interface Lead {
 }
 
 /** Empresa dentro de un lead o una vista: sin fotos, descripción ni servicios. */
-export type EmpresaBreve = Pick<Empresa, 'id' | 'feriaId' | 'nombre' | 'rubro' | 'stand' | 'email' | 'telefono' | 'logo'>;
+/** Empresa dentro de un lead o una vista. Al visitante le llega sin `email` (solo `emailContacto`). */
+export type EmpresaBreve = Pick<Empresa, 'id' | 'feriaId' | 'nombre' | 'rubro' | 'stand' | 'telefono' | 'logo' | 'emailContacto'> & { email?: string };
 
 export interface LeadDetalle extends Lead {
   visitante?: Visitante;
@@ -147,6 +155,18 @@ export interface PaginaVisitantes extends Pagina<VisitanteFila> {
 }
 
 /** GET /leads/pagina. Las cifras y `empresas` son del alcance completo, sin los filtros. */
+/** Organizador: una fila por visitante con todas las empresas que lo registraron. */
+export interface VisitanteConLeads {
+  visitante: Visitante;
+  leads: LeadDetalle[];
+  ultimo: string;
+}
+export interface PaginaLeadsPorVisitante extends Pagina<VisitanteConLeads> {
+  totalSinFiltros: number;
+  porCalificacion: Partial<Record<Calificacion, number>>;
+  empresas: { id: string; nombre: string }[];
+}
+
 export interface PaginaLeads extends Pagina<LeadDetalle> {
   totalSinFiltros: number;
   porCalificacion: Partial<Record<Calificacion, number>>;
@@ -166,6 +186,15 @@ export interface VistaDetalle extends VistaFicha {
   visitante?: Visitante;
 }
 
+/** GET /auth/cuenta: datos de acceso de quien está conectado (personal). */
+export interface MiCuenta {
+  nombre: string;
+  email: string;
+  sesionDesde: string | null;
+  /** Sesiones abiertas en otros equipos (sin contar esta). */
+  otrasSesiones: number;
+}
+
 export interface Session {
   role: Role;
   refId?: string;
@@ -173,6 +202,8 @@ export interface Session {
   /** Solo si entró un vendedor de la empresa (refId sigue siendo la empresa). */
   usuarioId?: string | null;
   usuarioNombre?: string | null;
+  /** Visitante: false si entró solo con el código de la tarjeta (puede verla, no editar ni borrar la cuenta). */
+  verificado?: boolean;
 }
 
 /** POST /empresas/importar: empresas creadas y filas del Excel que no se pudieron cargar. */
@@ -197,7 +228,7 @@ export interface AuthRespuesta {
 
 export type NuevaFeria = Pick<
   Feria,
-  'nombre' | 'descripcion' | 'lugar' | 'portada' | 'portadaAlt' | 'fechaInicio' | 'fechaFin' | 'inscripcionesAbiertas' | 'aforo'
+  'nombre' | 'descripcion' | 'lugar' | 'rubro' | 'portada' | 'portadaAlt' | 'fechaInicio' | 'fechaFin' | 'inscripcionesAbiertas' | 'aforo'
 >;
 export type NuevaEmpresa = Omit<Empresa, 'id' | 'creadoEn'>;
 export type NuevoVisitante = Omit<Visitante, 'id' | 'codigo' | 'creadoEn'>;
@@ -243,8 +274,13 @@ export interface EstadisticasFeria {
   totalLeads: number;
   totalVistas: number;
   leadsPorCalificacion: Partial<Record<Calificacion, number>>;
-  /** Los 5 inscritos más recientes. */
-  ultimosVisitantes: Visitante[];
+  fichasCompletas: number;
+  empresasConAcceso: number;
+  canales: number;
+  asistentesHoy: number;
+  leadsUltimaHora: number;
+  /** Los 5 inscritos más recientes, con la fecha en que se inscribieron a esta feria. */
+  ultimosVisitantes: (Visitante & { inscritoEn?: string })[];
 }
 
 /* ---------- Planes y organizadores (Super Administrador) ---------- */
@@ -356,6 +392,10 @@ export interface ResumenAdmin {
   solicitudesPendientes: number;
   /** Cuentas por vencer o vencidas (hasta 10). */
   porVencer: OrganizadorCuenta[];
+  feriasEnCurso: number;
+  feriasProximas: number;
+  feriasTotal: number;
+  visitantes: number;
 }
 
 export interface SuperAdminUsuario {
@@ -516,4 +556,37 @@ export interface Actividad {
   entidadId: string;
   ip: string;
   creadoEn: string;
+}
+
+/** Datos de contacto comercial de la web (GET /contacto/datos). Vacío = no se muestra. */
+export interface DatosContacto {
+  whatsapp: string;
+  email: string;
+  horario: string;
+  ciudad: string;
+  instagram: string;
+  facebook: string;
+  linkedin: string;
+  tiktok: string;
+}
+
+export type AsuntoContacto = 'demo' | 'planes' | 'soporte' | 'otro';
+
+export interface NuevoMensajeContacto {
+  nombre: string;
+  email: string;
+  telefono: string;
+  empresa: string;
+  asunto: AsuntoContacto;
+  mensaje: string;
+}
+
+export interface MensajeContacto extends NuevoMensajeContacto {
+  id: string;
+  creadoEn: string;
+  leidoEn?: string | null;
+}
+
+export interface PaginaMensajes extends Pagina<MensajeContacto> {
+  sinLeer: number;
 }
