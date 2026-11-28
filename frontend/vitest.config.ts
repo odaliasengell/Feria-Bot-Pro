@@ -6,5 +6,7 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
     environment: 'node',
+    // Igual que en el CI: sin el .env local (si no, una prueba puede pasar aquí y fallar en GitHub).
+    env: { VITE_API_URL: '' },
   },
 });

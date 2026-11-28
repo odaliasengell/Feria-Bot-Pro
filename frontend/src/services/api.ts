@@ -62,7 +62,11 @@ import type {
 
 import { SIN_CONEXION, mensajeDeError } from '../lib/mensajesError';
 
-const API_URL = (import.meta.env.VITE_API_URL || `${window.location.protocol}//${window.location.hostname}:8000`).replace(/\/$/, '');
+// Sin VITE_API_URL se usa el mismo host del navegador. Fuera del navegador (pruebas en Node) no hay `window`.
+const API_URL = (
+  import.meta.env.VITE_API_URL ||
+  (typeof window !== 'undefined' ? `${window.location.protocol}//${window.location.hostname}:8000` : 'http://localhost:8000')
+).replace(/\/$/, '');
 
 let token: string | null = null;
 let alExpirar: (() => void) | null = null;
