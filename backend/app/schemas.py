@@ -13,7 +13,8 @@ from .utils import error_ruc, normalizar_ruc
 Role = Literal["organizador", "visitante", "empresa", "superadmin"]
 Calificacion = Literal["interesado", "visita", "correo", "no_interesado"]
 EstadoLead = Literal["nuevo", "contactado", "cotizado", "cerrado"]
-PropositoVisitante = Literal["registro", "ingreso"]
+# «confirmar»: el visitante que entró con el código de su tarjeta confirma su correo para editar su cuenta.
+PropositoVisitante = Literal["registro", "ingreso", "confirmar"]
 PropositoCodigo = Literal["registro", "ingreso", "recuperar_empresa", "recuperar_organizador", "cambio_correo"]
 EstadoFeria = Literal["proxima", "en_curso", "finalizada"]
 
@@ -150,6 +151,8 @@ class Sesion(CamelModel):
     # Visitante: si confirmó su correo. Entrar solo con el código de la tarjeta permite ver la tarjeta, no editar ni
     # borrar la cuenta. El personal siempre es true.
     verificado: bool = True
+    # Super Administrador con rol «lectura» (soporte): ve todo, no puede cambiar nada.
+    solo_lectura: bool = False
 
 
 class MiCuentaOut(CamelModel):
@@ -428,9 +431,10 @@ class EmpresaBase(CamelModel):
 
 
 class EmpresaCrear(EmpresaBase):
+    """La empresa crea su propia contraseña con el enlace de invitación que le llega por correo."""
+
     feria_id: str
     ruc: Ruc
-    password: Password | None = None
 
 
 class EmpresaActualizar(CamelModel):
@@ -448,7 +452,6 @@ class EmpresaActualizar(CamelModel):
     stand: str | None = Field(default=None, max_length=20)
     logo: Imagen = None
     fotos: list[ImagenObligatoria] | None = Field(default=None, max_length=3)
-    password: Password | None = None
 
     @field_validator("email_contacto")
     @classmethod
@@ -466,6 +469,35 @@ class EmpresaOut(EmpresaBase):
     ruc: str | None = None
     email: str
     creado_en: Fecha
+    # Ya creó su contraseña con el enlace de invitación (si no, el organizador puede reenviarlo).
+    acceso_activo: bool = False
+
+
+class ExportacionRegistrar(CamelModel):
+    """La app avisa de una exportación a Excel hecha en el navegador (visitantes, reporte, mensajes…)."""
+
+    que: str = Field(min_length=1, max_length=120)
+    filas: int = Field(ge=0, le=10_000_000)
+
+
+class FeriaEliminada(CamelModel):
+    # Cuentas de visitantes borradas porque solo estaban inscritas en esa feria (si se pidió).
+    visitantes_borrados: int = 0
+
+
+class InvitacionInfo(CamelModel):
+    """A quién pertenece un enlace de invitación (para mostrarlo antes de crear la contraseña)."""
+
+    rol: Literal["empresa", "organizador", "superadmin"] = "empresa"
+    empresa: str
+    email: str
+    # Empresa: la feria. Organizador: su plan.
+    feria: str
+
+
+class InvitacionActivar(CamelModel):
+    token: str = Field(min_length=10, max_length=1000)
+    password: Password
 
 
 class UsuarioEmpresaCrear(CamelModel):
@@ -558,6 +590,11 @@ class VisitanteOut(CamelModel):
     def _sin_email(cls, v: str | None) -> str:
         return v or ""
 
+
+
+class VisitanteRegistrado(VisitanteOut):
+    # Registro público con correo confirmado: la sesión ya verificada (no vuelve a pedir el código al editar).
+    acceso: TokenOut | None = None
 
 class UltimoVisitanteOut(VisitanteOut):
     """Visitante del resumen de la feria con la fecha en que se inscribió a ella."""
@@ -820,7 +857,6 @@ class OrganizadorFicha(CamelModel):
 
 class OrganizadorCrear(OrganizadorFicha):
     email: EmailStr = Field(max_length=150)
-    password: Password
     plan: PlanId
     plan_inicio: date
     plan_fin: date
@@ -843,7 +879,6 @@ class OrganizadorActualizar(CamelModel):
     sitio_web: SitioWeb = None
     notas: str | None = Field(default=None, max_length=2000)
     email: EmailStr | None = Field(default=None, max_length=150)
-    password: Password | None = None
     plan: PlanId | None = None
     plan_inicio: date | None = None
     plan_fin: date | None = None
@@ -925,17 +960,29 @@ class ResumenAdmin(CamelModel):
     por_vencer: list[OrganizadorOut]
 
 
+RolEquipo = Literal["total", "lectura"]
+
+
 class SuperAdminOut(CamelModel):
     id: str
     nombre: str
     email: str
+    rol: RolEquipo = "total"
+    # Ya creó su contraseña con el enlace de invitación.
+    acceso_activo: bool = True
     creado_en: Fecha
 
 
 class SuperAdminCrear(CamelModel):
+    """Persona del equipo: recibe un enlace para crear su contraseña (nadie más la conoce)."""
+
     nombre: str = Field(min_length=2, max_length=150)
     email: EmailStr = Field(max_length=150)
-    password: Password
+    rol: RolEquipo = "total"
+
+
+class SuperAdminRol(CamelModel):
+    rol: RolEquipo
 
 
 
@@ -1110,6 +1157,8 @@ class MensajeContactoOut(CamelModel):
     mensaje: str
     creado_en: Fecha
     leido_en: Fecha | None = None
+    respondido_en: Fecha | None = None
+    archivado_en: Fecha | None = None
 
 
 class PaginaMensajes(CamelModel):
@@ -1121,7 +1170,11 @@ class PaginaMensajes(CamelModel):
 
 
 class MensajeLeido(CamelModel):
-    leido: bool
+    """Cambios de seguimiento de un mensaje (los que vengan)."""
+
+    leido: bool | None = None
+    respondido: bool | None = None
+    archivado: bool | None = None
 
 
 class DatosTransferencia(CamelModel):

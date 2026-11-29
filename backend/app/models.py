@@ -21,7 +21,10 @@ class SuperAdmin(Base):
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
     nombre: Mapped[str] = mapped_column(String(150))
     email: Mapped[str] = mapped_column(String(150), unique=True)
-    password_hash: Mapped[str] = mapped_column(String(255))
+    # Sin contraseña hasta que la crea con su enlace de invitación.
+    password_hash: Mapped[str | None] = mapped_column(String(255))
+    # «total» (administra todo) o «lectura» (soporte: ve todo, no cambia nada).
+    rol: Mapped[str] = mapped_column(String(20), default="total", server_default="total")
     creado_en: Mapped[datetime] = mapped_column(Fecha, default=ahora)
 
 
@@ -62,7 +65,8 @@ class Organizador(Base):
     # Notas internas del Super Administrador (forma de pago, acuerdos…); el organizador no las ve.
     notas: Mapped[str] = mapped_column(Text, default="")
     email: Mapped[str] = mapped_column(String(150), unique=True)
-    password_hash: Mapped[str] = mapped_column(String(255))
+    # Sin contraseña hasta que la crea con su enlace de invitación.
+    password_hash: Mapped[str | None] = mapped_column(String(255))
     plan: Mapped[str] = mapped_column(String(20), default="basico", server_default="basico")
     plan_inicio: Mapped[date | None] = mapped_column(Date)
     plan_fin: Mapped[date | None] = mapped_column(Date)
@@ -100,8 +104,13 @@ class Feria(Base):
 
     @property
     def abierta(self) -> bool:
-        """Acepta inscripciones: interruptor encendido y la feria no ha terminado."""
-        return bool(self.inscripciones_abiertas) and date.today() <= self.fecha_fin
+        """Acepta inscripciones: interruptor encendido, la feria no ha terminado y la cuenta del organizador puede
+        operar (si está suspendida o su plan venció, la feria se muestra cerrada en vez de rechazar al final)."""
+        from .planes import puede_operar  # import tardío: planes importa este módulo
+
+        if not self.inscripciones_abiertas or date.today() > self.fecha_fin:
+            return False
+        return self.organizador is None or puede_operar(self.organizador)
 
     @property
     def estado(self) -> str:
@@ -327,6 +336,14 @@ class MensajeContacto(Base):
     ip: Mapped[str] = mapped_column(TextoCifrado, default="")
     creado_en: Mapped[datetime] = mapped_column(Fecha, default=ahora, index=True)
     leido_en: Mapped[datetime | None] = mapped_column(Fecha)
+    # Seguimiento: cuándo se respondió y si se archivó (sale de la bandeja).
+    respondido_en: Mapped[datetime | None] = mapped_column(Fecha)
+    archivado_en: Mapped[datetime | None] = mapped_column(Fecha)
+
+
+def _acceso_activo(self) -> bool:
+    """La empresa ya creó su contraseña (con el enlace de invitación)."""
+    return self.password_hash is not None
 
 
 class SesionAbierta(Base):
@@ -379,3 +396,7 @@ class AceptacionPolitica(Base):
     ip: Mapped[str] = mapped_column(TextoCifrado, default="")
     user_agent: Mapped[str] = mapped_column(TextoCifrado, default="")
     creado_en: Mapped[datetime] = mapped_column(Fecha, default=ahora, index=True)
+
+
+# Para EmpresaOut: si la empresa ya activó su acceso.
+Empresa.acceso_activo = property(_acceso_activo)  # type: ignore[attr-defined]

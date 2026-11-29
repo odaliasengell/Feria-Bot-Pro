@@ -31,7 +31,7 @@ PAGINAS = [
 ]
 
 # Zonas privadas o sin valor para un buscador.
-PRIVADAS = ["/organizador", "/empresa", "/visitante", "/admin", "/ingresar", "/recuperar", "/api/"]
+PRIVADAS = ["/organizador", "/empresa", "/visitante", "/admin", "/ingresar", "/recuperar", "/activar", "/api/"]
 
 
 def _base() -> str:

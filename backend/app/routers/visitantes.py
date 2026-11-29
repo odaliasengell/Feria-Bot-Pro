@@ -10,6 +10,7 @@ from ..database import DB
 from ..limites import limite, registrar_intento
 from ..models import CanalRegistro, CodigoVerificacion, Empresa, Inscripcion, Lead, Visitante
 from ..paginacion import BuscarParam, PaginaParam, PorPaginaParam, coincide, recortar, total
+from ..sesiones import abrir
 from ..schemas import (
     CambioCorreo,
     CambioCorreoEnviar,
@@ -19,13 +20,14 @@ from ..schemas import (
     VisitanteCrear,
     VisitanteFila,
     VisitanteOut,
+    VisitanteRegistrado,
 )
 from ..security import requiere, sesion_opcional, solo_propio
 from ..utils import ahora, generar_codigo, leer_codigo_visitante, uid
 from ..verificacion import crear_y_enviar, verificar
 from ..planes import bloquear_feria, exigir_cupo_visitantes
-from ..registros import registrar_aceptacion, registrar_actividad
-from .ferias import avisar_inscripcion, canal_de, esta_inscrito, exigir_cupo, exigir_inscripcion, feria_de, ids_ferias_de, inscribir
+from ..registros import registrar_acceso, registrar_aceptacion, registrar_actividad
+from .ferias import NO_INSCRITO, avisar_inscripcion, canal_de, esta_inscrito, exigir_cupo, feria_de, ids_ferias_de, inscribir
 
 router = APIRouter(prefix="/visitantes", tags=["visitantes"])
 
@@ -134,18 +136,16 @@ def buscar(
     sesion: Annotated[Sesion, Depends(requiere("organizador", "empresa"))],
     q: Annotated[str, Query(min_length=1, max_length=150)],
 ):
-    """La empresa solo encuentra visitantes inscritos en su feria."""
+    """La empresa solo encuentra visitantes inscritos en su feria; el organizador, los de sus ferias. Si no, el
+    mismo 404 que para un código inexistente: no se revela el nombre ni si el código existe en otra feria."""
     visitante = buscar_por_codigo_o_email(db, q)
-    if not visitante:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No encontramos un visitante con ese código o correo.")
     if sesion.role == "empresa":
         empresa = db.get(Empresa, sesion.ref_id)
-        if empresa:
-            exigir_inscripcion(
-                db, empresa.feria, visitante.id, f"{visitante.nombre} no está inscrito en «{empresa.feria.nombre}»."
-            )
-    elif not inscrito_con_organizador(db, visitante.id, sesion.ref_id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No encontramos un visitante con ese código o correo.")
+        visible = bool(visitante and empresa and esta_inscrito(db, empresa.feria_id, visitante.id))
+    else:
+        visible = bool(visitante and inscrito_con_organizador(db, visitante.id, sesion.ref_id))
+    if not visible:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, NO_INSCRITO)
     return visitante
 
 
@@ -217,9 +217,12 @@ def cambiar_correo(data: CambioCorreo, db: DB, sesion: SesionVisitanteConfirmado
 
 
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
-def borrar_mi_cuenta(db: DB, sesion: SesionVisitanteConfirmado):
-    """Borra la cuenta del visitante. Sus inscripciones, leads y vistas se borran por ON DELETE CASCADE."""
+def borrar_mi_cuenta(db: DB, sesion: SesionVisitanteConfirmado, request: Request):
+    """Borra la cuenta del visitante. Sus inscripciones, leads y vistas se borran por ON DELETE CASCADE. Queda la
+    constancia (LOPDP) de que la borró él, sin guardar sus datos personales."""
     visitante = obtener_visitante(db, sesion.ref_id)
+    registrar_acceso(db, rol="visitante", actor_id=visitante.id, actor_nombre="Visitante", accion="visitante.borrar_cuenta",
+                     descripcion=f"El visitante borró su cuenta (tarjeta {visitante.codigo}) por su propia solicitud", request=request)
     db.execute(delete(CodigoVerificacion).where(CodigoVerificacion.proposito == _proposito_cambio(visitante)))
     if visitante.email:
         db.execute(delete(CodigoVerificacion).where(CodigoVerificacion.email == visitante.email))
@@ -243,7 +246,7 @@ def obtener(
     return obtener_visitante(db, visitante_id)
 
 
-@router.post("", response_model=VisitanteOut, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=VisitanteRegistrado, status_code=status.HTTP_201_CREATED)
 def crear(
     data: VisitanteCrear,
     db: DB,
@@ -272,10 +275,11 @@ def crear(
     feria = feria_de(db, data.feria_id, sesion if es_org else None)
     if not es_org and not feria.abierta:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Las inscripciones para «{feria.nombre}» están cerradas.")
+    # Antes de crear la cuenta y de gastar el código de verificación (con la feria bloqueada: ver bloquear_feria).
+    # El aforo vale también para el organizador en la entrada.
+    bloquear_feria(db, feria.id)
+    exigir_cupo(db, feria)
     if not es_org:
-        # Antes de crear la cuenta y de gastar el código de verificación (con la feria bloqueada: ver bloquear_feria).
-        bloquear_feria(db, feria.id)
-        exigir_cupo(db, feria)
         exigir_cupo_visitantes(db, feria, es_organizador=False)
 
     email = data.email or None
@@ -327,6 +331,10 @@ def crear(
             email, visitante.nombre, visitante.codigo, feria.nombre, rango_fechas(feria.fecha_inicio, feria.fecha_fin),
             portada=feria.portada, portada_alt=feria.portada_alt,
         )
+    if email and not es_org:
+        # Acaba de confirmar su correo con el código: su sesión nace verificada.
+        acceso = abrir(db, Sesion(role="visitante", ref_id=visitante.id, nombre=visitante.nombre, verificado=True))
+        return VisitanteRegistrado.model_validate(visitante).model_copy(update={"acceso": acceso})
     return visitante
 
 

@@ -328,7 +328,8 @@ Comandos útiles:
 
 ```powershell
 docker compose up -d --build     # en segundo plano
-docker compose logs -f api       # ver la API (sin SMTP, aquí salen los códigos de verificación)
+docker compose logs -f api       # ver la API
+# Correos de prueba (códigos, tarjetas, invitaciones): http://localhost:8025 (Mailpit)
 docker compose exec api python -m app.datos_prueba    # cargar datos de prueba masivos
 docker compose down              # apagar (los datos se conservan)
 docker compose down -v           # apagar y BORRAR la base de datos

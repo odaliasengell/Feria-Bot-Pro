@@ -29,6 +29,7 @@ from ..schemas import (
     FeriaActualizar,
     FeriaBase,
     FeriaDuplicar,
+    FeriaEliminada,
     FeriaOut,
     FeriaPublicaOut,
     InscripcionCrear,
@@ -86,6 +87,7 @@ def exigir_inscripcion(db: Session, feria: Feria, visitante_id: str, mensaje: st
 
 
 FERIA_LLENA = "La feria está llena"
+NO_INSCRITO = "Este código no está inscrito en esta feria. Revisa que esté bien escrito o inscribe al visitante."
 
 
 def total_inscritos(db: Session, feria_id: str) -> int:
@@ -94,9 +96,14 @@ def total_inscritos(db: Session, feria_id: str) -> int:
 
 
 def exigir_cupo(db: Session, feria: Feria) -> None:
-    """409 si la feria llegó a su aforo (sin aforo no hay límite)."""
-    if feria.aforo is not None and total_inscritos(db, feria.id) >= feria.aforo:
-        raise HTTPException(status.HTTP_409_CONFLICT, FERIA_LLENA)
+    """409 si la feria llegó a su aforo (sin aforo no hay límite). Vale también para el organizador: el aforo es la
+    capacidad del lugar."""
+    if feria.aforo is not None and (n := total_inscritos(db, feria.id)) >= feria.aforo:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{FERIA_LLENA}: ya hay {n} inscritos y el aforo es de {feria.aforo}. "
+            "Para recibir a más personas, aumenta el aforo en Mis ferias → Editar.",
+        )
 
 
 def canal_de(db: Session, feria_id: str, codigo: str | None) -> str | None:
@@ -117,7 +124,7 @@ def inscribir(
 ) -> Inscripcion:
     """Inscribe al visitante (si ya lo estaba devuelve la inscripción).
 
-    `forzar` (el organizador) ignora el cierre de inscripciones y el aforo. `canal_id`: cartel por el que llegó.
+    `forzar` (el organizador) ignora el cierre de inscripciones, no el aforo. `canal_id`: cartel por el que llegó.
     """
     actual = db.scalar(
         select(Inscripcion).where(Inscripcion.feria_id == feria.id, Inscripcion.visitante_id == visitante_id)
@@ -128,9 +135,8 @@ def inscribir(
     bloquear_feria(db, feria.id)
     if not forzar and not feria.abierta:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Las inscripciones para «{feria.nombre}» están cerradas.")
-    if not forzar:
-        exigir_cupo(db, feria)
-    # El límite del plan del organizador vale también para el organizador (el aforo no).
+    exigir_cupo(db, feria)
+    # El límite de visitantes del plan también vale para el organizador.
     exigir_cupo_visitantes(db, feria, es_organizador=forzar)
     ins = Inscripcion(id=uid("ins-"), feria_id=feria.id, visitante_id=visitante_id, canal_id=canal_id)
     db.add(ins)
@@ -272,6 +278,12 @@ def actualizar(feria_id: str, cambios: FeriaActualizar, db: DB, sesion: SesionGe
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "La fecha de fin no puede ser anterior a la de inicio")
     if "aforo" in campos:
         exigir_aforo_del_plan(feria.organizador, feria.aforo)
+        # Un aforo menor que los ya inscritos dejaría la feria «sobrevendida» sin que nadie lo note.
+        if feria.aforo is not None and (n := total_inscritos(db, feria.id)) > feria.aforo:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Ya hay {n} inscritos: el aforo no puede ser menor que {n}.",
+            )
     if estaba_finalizada and feria.fecha_fin >= date.today():
         # Volver a abrir una feria terminada ocupa un cupo de ferias del plan.
         org = feria.organizador if sesion.role == "superadmin" else organizador_de(db, sesion)
@@ -317,18 +329,39 @@ def duplicar(feria_id: str, data: FeriaDuplicar, db: DB, sesion: SesionOrganizad
     return _con_totales(db, [nueva])[0]
 
 
-@router.delete("/ferias/{feria_id}", status_code=status.HTTP_204_NO_CONTENT)
-def eliminar(feria_id: str, db: DB, sesion: SesionGestor, request: Request):
-    # Borra en cascada sus empresas (con sus leads y vistas) e inscripciones. Las cuentas de visitante quedan.
+@router.delete("/ferias/{feria_id}", response_model=FeriaEliminada)
+def eliminar(
+    feria_id: str,
+    db: DB,
+    sesion: SesionGestor,
+    request: Request,
+    borrar_visitantes: Annotated[bool, Query(alias="borrarVisitantes")] = False,
+):
+    """Borra en cascada sus empresas (con sus leads y vistas) e inscripciones. Con `borrarVisitantes` también borra
+    las cuentas de visitantes que solo estaban inscritas en esta feria (si no, quedarían sin ninguna feria); las que
+    tienen otras ferias se conservan."""
     feria = feria_de(db, feria_id, sesion)
-    if sesion.role == "superadmin":
-        registrar_actividad(
-            db, sesion, "feria.eliminar", f"Eliminó «{feria.nombre}» de {feria.organizador.nombre}",
-            entidad="feria", entidad_id=feria.id, request=request,
-        )
+    inscritos = set(db.scalars(select(Inscripcion.visitante_id).where(Inscripcion.feria_id == feria.id)))
+    n_empresas = db.scalar(select(func.count()).select_from(Empresa).where(Empresa.feria_id == feria.id)) or 0
+    n_leads = db.scalar(select(func.count()).select_from(Lead).join(Empresa).where(Empresa.feria_id == feria.id)) or 0
+    de = f" de {feria.organizador.nombre}" if sesion.role == "superadmin" else ""
+    registrar_actividad(
+        db, sesion, "feria.eliminar",
+        f"Eliminó «{feria.nombre}»{de} con {n_empresas} empresas, {n_leads} leads y {len(inscritos)} inscripciones"
+        + (" (y las cuentas de visitantes sin otras ferias)" if borrar_visitantes else ""),
+        entidad="feria", entidad_id=feria.id, request=request,
+    )
     db.delete(feria)
+    db.flush()
+    borrados = 0
+    if borrar_visitantes and inscritos:
+        con_otras = set(db.scalars(select(Inscripcion.visitante_id).where(Inscripcion.visitante_id.in_(inscritos))))
+        for visitante_id in inscritos - con_otras:
+            if (v := db.get(Visitante, visitante_id)) is not None:
+                db.delete(v)
+                borrados += 1
     db.commit()
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return FeriaEliminada(visitantes_borrados=borrados)
 
 
 @router.post("/ferias/{feria_id}/recordatorio", response_model=RecordatorioOut)
@@ -352,11 +385,14 @@ def registrar_asistencia(feria_id: str, data: AsistenciaRegistrar, db: DB, sesio
 
     feria = feria_de(db, feria_id, sesion)
     visitante = buscar_por_codigo_o_email(db, data.codigo)
-    if not visitante:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No encontramos un visitante con ese código.")
-    ins = db.scalar(select(Inscripcion).where(Inscripcion.feria_id == feria.id, Inscripcion.visitante_id == visitante.id))
+    ins = (
+        db.scalar(select(Inscripcion).where(Inscripcion.feria_id == feria.id, Inscripcion.visitante_id == visitante.id))
+        if visitante
+        else None
+    )
     if not ins:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, f"{visitante.nombre} no está inscrito en «{feria.nombre}».")
+        # Mismo mensaje si el código no existe o es de otra feria: no se revela quién es ni si existe.
+        raise HTTPException(status.HTTP_404_NOT_FOUND, NO_INSCRITO)
     ya = ins.asistio_en is not None
     if not ya:
         ins.asistio_en = ahora()

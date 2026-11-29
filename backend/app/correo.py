@@ -4,6 +4,7 @@ import html as html_lib
 import io
 import logging
 import re
+from urllib.parse import urlparse
 import smtplib
 import ssl
 from collections.abc import Callable
@@ -34,7 +35,7 @@ def enviar_correo(destino: str, asunto: str, texto: str, html: str, imagenes: di
     """`imagenes` = {cid: imagen}: se adjuntan junto al HTML, que las muestra con src="cid:<cid>"."""
     msg = EmailMessage()
     msg["Subject"] = asunto
-    msg["From"] = formataddr((settings.mail_from_name, settings.mail_from or settings.smtp_user))
+    msg["From"] = formataddr((settings.mail_from_name, remitente()))
     msg["To"] = destino
     msg.set_content(texto)
     msg.add_alternative(html, subtype="html")
@@ -53,7 +54,8 @@ def enviar_correo(destino: str, asunto: str, texto: str, html: str, imagenes: di
                 s.send_message(msg)
         else:
             with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as s:
-                s.starttls(context=contexto)
+                if usar_starttls():
+                    s.starttls(context=contexto)
                 s.login(settings.smtp_user, settings.smtp_password)
                 s.send_message(msg)
     except (smtplib.SMTPException, OSError) as e:
@@ -70,7 +72,33 @@ TEXTOS_CODIGO = {
         "Recibimos una solicitud para cambiar tu contraseña. Escribe este código en la app:",
     ),
     "cambio": ("Confirma tu nuevo correo", "Escribe este código en la app para usar este correo en tu cuenta:"),
+    "confirmar": (
+        "Confirma que eres tú",
+        "Escribe este código en la app para confirmar que eres tú y poder editar o borrar tu cuenta:",
+    ),
 }
+
+
+SERVIDORES_LOCALES = {"mailpit", "localhost", "127.0.0.1"}
+
+
+def remitente() -> str:
+    """Dirección del remitente. Siempre con dominio: «FeriaBot Pro <feriabot>» lo rechazan o lo mandan a spam.
+    MAIL_FROM manda; si no, el usuario SMTP cuando es un correo (Gmail); si no, no-responder@ el dominio de la web."""
+    if settings.mail_from.strip():
+        return settings.mail_from.strip()
+    if "@" in settings.smtp_user:
+        return settings.smtp_user
+    host = (urlparse(settings.frontend_url).hostname or "").lower()
+    dominio = host.removeprefix("www.") if "." in host and not host.replace(".", "").isdigit() else "feriabot.local"
+    return f"no-responder@{dominio}"
+
+
+def usar_starttls() -> bool:
+    """STARTTLS salvo en un servidor local de pruebas (Mailpit), o lo que diga SMTP_STARTTLS."""
+    if settings.smtp_starttls is not None:
+        return settings.smtp_starttls
+    return settings.smtp_host.strip().lower() not in SERVIDORES_LOCALES
 
 
 def enviar_codigo_verificacion(destino: str, codigo: str, proposito: str = "registro") -> None:
@@ -187,35 +215,35 @@ def enviar_bienvenida_visitante(
     portada_src, imagenes = portada_para_correo(portada)
     texto, html = contenido_bienvenida_visitante(nombre, codigo, feria, fechas, portada_src=portada_src, portada_alt=portada_alt)
     imagenes["qr"] = qr_png(PREFIJO_QR_VISITANTE + codigo)
-    enviar_correo(destino, f"Tu tarjeta para {feria}: {codigo}", texto, html, imagenes=imagenes)
+    enviar_correo(destino, f"Tu tarjeta para {feria}", texto, html, imagenes=imagenes)
 
 
 def contenido_acceso_empresa(
-    empresa: str, email: str, password: str, feria: str, fechas: str, portada_src: str | None = None, portada_alt: str = ""
+    empresa: str, email: str, url_activar: str, feria: str, fechas: str, portada_src: str | None = None, portada_alt: str = ""
 ) -> tuple[str, str]:
-    url = f"{settings.frontend_url.rstrip('/')}/ingresar?rol=empresa"
     texto = (
         f"{empresa} participa en {feria} ({fechas}).\n\n"
-        f"Entra a tu panel en {url}\nCorreo: {email}\nContraseña: {password}\n\n"
-        "Te recomendamos cambiar la contraseña en Perfil después de entrar."
+        f"Crea tu contraseña para entrar a tu panel con el correo {email}:\n{url_activar}\n\n"
+        "El enlace vence en 7 días y sirve una sola vez. Si vence, pide a la organización de la feria que te lo reenvíe."
     )
     html = _plantilla(
         "acceso_empresa.html",
-        {"empresa": empresa, "email": email, "password": password, "feria": feria, "fechas": fechas,
-         "url_ingresar": url, "app": settings.mail_from_name, **_vars_portada(portada_src, portada_alt, feria)},
+        {"empresa": empresa, "email": email, "feria": feria, "fechas": fechas, "url_activar": url_activar,
+         "app": settings.mail_from_name, **_vars_portada(portada_src, portada_alt, feria)},
     )
     return texto, html
 
 
 def enviar_acceso_empresa(
-    destino: str, empresa: str, password: str, feria: str, fechas: str, portada: str | None = None, portada_alt: str = ""
+    destino: str, empresa: str, url_activar: str, feria: str, fechas: str, portada: str | None = None, portada_alt: str = ""
 ) -> None:
-    """Correo a la empresa con su correo de acceso y la contraseña que le asignó el organizador."""
+    """Invitación a la empresa: un enlace para que cree su propia contraseña (nadie más la conoce)."""
     if not settings.smtp_user:
-        print(f"[correo no configurado] Acceso de empresa para {destino} ({empresa}, {feria})", flush=True)
+        # Desarrollo sin correo: el enlace va al log para poder probar el flujo.
+        print(f"[correo no configurado] Invitación de empresa para {destino} ({empresa}, {feria}): {url_activar}", flush=True)
         return
     portada_src, imagenes = portada_para_correo(portada)
-    texto, html = contenido_acceso_empresa(empresa, destino, password, feria, fechas, portada_src, portada_alt)
+    texto, html = contenido_acceso_empresa(empresa, destino, url_activar, feria, fechas, portada_src, portada_alt)
     enviar_correo(destino, f"Tu acceso a {settings.mail_from_name} para {feria}", texto, html, imagenes=imagenes)
 
 
@@ -226,32 +254,31 @@ def _vigencia(inicio: date | None, fin: date | None) -> str:
 
 
 def contenido_acceso_organizador(
-    organizador: str, email: str, password: str, plan: str, inicio: date | None, fin: date | None
+    organizador: str, email: str, url_activar: str, plan: str, inicio: date | None, fin: date | None
 ) -> tuple[str, str]:
-    url = f"{settings.frontend_url.rstrip('/')}/ingresar?rol=organizador"
     vigencia = _vigencia(inicio, fin)
     texto = (
-        f"Bienvenido, {organizador}. Tu plan {plan} está activo ({vigencia}).\n\n"
-        f"Entra a tu panel en {url}\nCorreo: {email}\nContraseña: {password}\n\n"
-        "Te recomendamos cambiar la contraseña en Perfil después de entrar."
+        f"Hola, {organizador}: tu plan {plan} está activo ({vigencia}).\n\n"
+        f"Crea tu contraseña para entrar a tu panel con el correo {email}:\n{url_activar}\n\n"
+        "El enlace vence en 7 días y sirve una sola vez. Si vence, escríbenos y te enviamos otro."
     )
     html = _plantilla(
         "acceso_organizador.html",
-        {"organizador": organizador, "email": email, "password": password, "plan": plan, "vigencia": vigencia,
-         "url_ingresar": url, "app": settings.mail_from_name},
+        {"organizador": organizador, "email": email, "url_activar": url_activar, "plan": plan, "vigencia": vigencia,
+         "app": settings.mail_from_name},
     )
     return texto, html
 
 
 def enviar_acceso_organizador(
-    destino: str, organizador: str, password: str, plan: str, inicio: date | None, fin: date | None
+    destino: str, organizador: str, url_activar: str, plan: str, inicio: date | None, fin: date | None
 ) -> None:
-    """Correo al organizador nuevo con su acceso y su plan."""
+    """Bienvenida al organizador con un enlace para que cree su propia contraseña (nadie más la conoce)."""
     if not settings.smtp_user:
-        print(f"[correo no configurado] Acceso de organizador para {destino} ({organizador}, plan {plan})", flush=True)
+        print(f"[correo no configurado] Invitación de organizador para {destino} ({organizador}): {url_activar}", flush=True)
         return
-    texto, html = contenido_acceso_organizador(organizador, destino, password, plan, inicio, fin)
-    enviar_correo(destino, f"Tu cuenta de organizador en {settings.mail_from_name}", texto, html)
+    texto, html = contenido_acceso_organizador(organizador, destino, url_activar, plan, inicio, fin)
+    enviar_correo(destino, f"Bienvenido a {settings.mail_from_name}: crea tu contraseña", texto, html)
 
 
 def _html_simple(titulo: str, parrafos: list[str], boton: tuple[str, str] | None = None) -> str:
@@ -285,6 +312,53 @@ def _enviar_simple(destino: str, asunto: str, titulo: str, parrafos: list[str], 
     if boton:
         texto += f"\n\n{boton[0]}: {boton[1]}"
     enviar_correo(destino, asunto, texto, _html_simple(titulo, parrafos, boton))
+
+
+def enviar_invitacion_equipo(destino: str, nombre: str, url_activar: str, solo_lectura: bool) -> None:
+    """Invitación al equipo de FeriaBot Pro: enlace para crear su contraseña."""
+    if not settings.smtp_user:
+        print(f"[correo no configurado] Invitación al equipo para {destino} ({nombre}): {url_activar}", flush=True)
+        return
+    e = html_lib.escape
+    rol = "con acceso de solo lectura (soporte)" if solo_lectura else "con acceso de administración"
+    _enviar_simple(
+        destino, f"Te dieron acceso al panel de {settings.mail_from_name}", "Te damos la bienvenida al equipo",
+        [
+            f"Hola, <strong>{e(nombre)}</strong>: te dieron acceso al panel de {e(settings.mail_from_name)} {rol}.",
+            "Crea tu contraseña con el botón. Solo tú la conocerás. El enlace vence en 7 días y sirve una sola vez.",
+        ],
+        ("Crear mi contraseña", url_activar),
+    )
+
+
+def enviar_aviso_cuenta_existente(destino: str) -> None:
+    """Alguien intentó registrarse con un correo que ya tiene cuenta: se le avisa a ese correo (en pantalla no se
+    dice, para no revelar quién está registrado)."""
+    url = f"{settings.frontend_url.rstrip('/')}/ingresar?rol=visitante"
+    _enviar_simple(
+        destino, f"Ya tienes una cuenta en {settings.mail_from_name}", "Ya tienes una cuenta",
+        [
+            "Alguien (probablemente tú) intentó registrarse con este correo, pero ya tienes una cuenta.",
+            "Para inscribirte a otra feria, ingresa con este correo: te enviaremos un código. Tu tarjeta y tu código "
+            "son los mismos en todas tus ferias.",
+            "Si no fuiste tú, puedes ignorar este mensaje.",
+        ],
+        ("Ingresar con mi correo", url),
+    )
+
+
+def enviar_aviso_sin_cuenta(destino: str) -> None:
+    """Alguien pidió un código para ingresar con un correo que no tiene cuenta: se le avisa a ese correo."""
+    url = f"{settings.frontend_url.rstrip('/')}/ferias"
+    _enviar_simple(
+        destino, f"No tienes una cuenta en {settings.mail_from_name}", "Todavía no tienes una cuenta",
+        [
+            "Alguien (probablemente tú) pidió un código para ingresar con este correo, pero no hay ninguna cuenta con él.",
+            "Para obtener tu tarjeta con QR, elige la feria a la que vas e inscríbete: es gratis y toma un minuto.",
+            "Si no fuiste tú, puedes ignorar este mensaje.",
+        ],
+        ("Ver ferias e inscribirme", url),
+    )
 
 
 def _usd(monto: float) -> str:
@@ -436,7 +510,7 @@ if __name__ == "__main__":
         html = contenido_recordatorio("María José", "FB-7K3PQX", nombre_feria, fechas, lugar, qr, vista_portada, alt)[1]
     elif tipo == "empresa":
         html = contenido_acceso_empresa(
-            "Café Andino", "ventas@cafeandino.com", "cafe2026", nombre_feria, fechas, vista_portada, alt
+            "Café Andino", "ventas@cafeandino.com", "https://feriabot.ec/activar?token=…", nombre_feria, fechas, vista_portada, alt
         )[1]
     else:
         # Cambia "registro" por "ingreso" o "recuperar" para ver las otras versiones.

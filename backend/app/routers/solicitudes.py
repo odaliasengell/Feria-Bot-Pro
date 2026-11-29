@@ -5,7 +5,6 @@ de FeriaBot Pro (Super Administrador) la aprueba —se crea la cuenta del organi
 con un motivo. El pago con tarjeta (pasarela) queda para más adelante: `metodo_pago="tarjeta"` responde 400.
 """
 
-import secrets
 from datetime import date
 from typing import Annotated
 
@@ -42,7 +41,7 @@ from ..schemas import (
     SolicitudRechazar,
 )
 from ..registros import registrar_aceptacion, registrar_actividad
-from ..security import hash_password, requiere
+from ..security import requiere, token_invitacion
 from ..utils import ahora, uid
 from .admin import _admin_out, _usos, _validar_unicos
 
@@ -300,7 +299,6 @@ def _crear_cuenta(db: Session, s: SolicitudPlan, *, revisor: str, tareas: Backgr
     if not plan:
         raise HTTPException(status.HTTP_409_CONFLICT, "El plan de esta solicitud ya no existe.")
     hoy = date.today()
-    password = secrets.token_urlsafe(8)
     org = Organizador(
         id=uid("org-"),
         nombre=s.nombre,
@@ -310,7 +308,7 @@ def _crear_cuenta(db: Session, s: SolicitudPlan, *, revisor: str, tareas: Backgr
         ciudad=s.ciudad,
         direccion="",
         email=s.email,
-        password_hash=hash_password(password),
+        password_hash=None,
         plan=plan.id,
         plan_inicio=hoy,
         plan_fin=_sumar_meses(hoy, 12 if s.periodo == "anual" else 1),
@@ -326,7 +324,8 @@ def _crear_cuenta(db: Session, s: SolicitudPlan, *, revisor: str, tareas: Backgr
     s.revisado_por = revisor
     s.revisado_en = ahora()
     s.organizador_id = org.id
-    tareas.add_task(enviar_sin_fallar, enviar_acceso_organizador, org.email, org.nombre, password, plan.nombre, org.plan_inicio, org.plan_fin)
+    url = f"{settings.frontend_url.rstrip('/')}/activar?token={token_invitacion(org.id, None, 'organizador')}"
+    tareas.add_task(enviar_sin_fallar, enviar_acceso_organizador, org.email, org.nombre, url, plan.nombre, org.plan_inicio, org.plan_fin)
     return org
 
 

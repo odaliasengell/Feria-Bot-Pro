@@ -29,8 +29,9 @@ def _buscar(db: Session, email: str, proposito: str) -> CodigoVerificacion | Non
     )
 
 
-def crear_y_enviar(db: Session, email: str, proposito: PropositoCodigo) -> None:
-    """Genera un código nuevo (reemplaza al anterior) y lo envía por correo."""
+def crear_y_enviar(db: Session, email: str, proposito: PropositoCodigo, texto: str | None = None) -> None:
+    """Genera un código nuevo (reemplaza al anterior) y lo envía por correo. `texto`: qué dice el correo, si no es el
+    del propósito (p. ej. «confirmar» usa el código de ingreso pero explica que es para confirmar la identidad)."""
     t = ahora()
     cv = _buscar(db, email, proposito)
     if cv and t - cv.creado_en < ESPERA_REENVIO:
@@ -47,7 +48,7 @@ def crear_y_enviar(db: Session, email: str, proposito: PropositoCodigo) -> None:
     db.flush()
 
     try:
-        enviar_codigo_verificacion(email, codigo, proposito)
+        enviar_codigo_verificacion(email, codigo, texto or proposito)
     except CorreoError:
         db.rollback()
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "No pudimos enviar el correo. Intenta de nuevo en unos minutos.")

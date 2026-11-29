@@ -13,13 +13,17 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..sesiones import cerrar_todas
-from ..correo import enviar_acceso_organizador, enviar_sin_fallar
+from ..config import settings
+from ..correo import enviar_acceso_organizador, enviar_invitacion_equipo, enviar_sin_fallar
 from ..database import DB
 from ..models import AceptacionPolitica, Auditoria, Empresa, Feria, Inscripcion, Lead, Organizador, Plan, SolicitudPlan, SuperAdmin, Visitante
 from ..paginacion import BuscarParam, PaginaParam, PorPaginaParam, coincide, recortar, total
 from ..registros import registrar_actividad
 from ..planes import PLANES_IDS, estado_cuenta, plan_de, puede_operar
 from ..schemas import (
+    ExportacionRegistrar,
+    FeriaEliminada,
+    SuperAdminRol,
     FeriaUso,
     MiPlanOut,
     OrganizadorActualizar,
@@ -45,7 +49,7 @@ from ..schemas import (
     VisitanteAdminFila,
     VisitanteOut,
 )
-from ..security import hash_password, requiere
+from ..security import requiere, token_invitacion
 from ..utils import uid
 
 router = APIRouter(tags=["superadmin"])
@@ -214,21 +218,33 @@ def crear_organizador(data: OrganizadorCrear, db: DB, sesion: SesionSuper, tarea
     email = data.email.lower()
     _validar_unicos(db, email, data.ruc)
     org = Organizador(
-        **data.model_dump(exclude={"email", "password"}),
+        **data.model_dump(exclude={"email"}),
         id=uid("org-"),
         email=email,
-        password_hash=hash_password(data.password),
+        password_hash=None,
     )
     db.add(org)
     db.flush()
     registrar_actividad(db, sesion, "organizador.crear", f"Creó al organizador {org.nombre} (plan {org.plan})", entidad="organizador", entidad_id=org.id, request=request)
     db.commit()
-    plan = plan_de(org)
-    tareas.add_task(
-        enviar_sin_fallar, enviar_acceso_organizador,
-        org.email, org.nombre, data.password, plan.nombre, org.plan_inicio, org.plan_fin,
-    )
+    invitar_organizador(tareas, org)
     return _admin_out(org, _usos(db, [org])[org.id])
+
+
+def invitar_organizador(tareas: BackgroundTasks, org: Organizador) -> None:
+    """Bienvenida con el enlace para que el organizador cree su contraseña (el equipo de FeriaBot no la conoce)."""
+    url = f"{settings.frontend_url.rstrip('/')}/activar?token={token_invitacion(org.id, org.password_hash, 'organizador')}"
+    tareas.add_task(enviar_sin_fallar, enviar_acceso_organizador, org.email, org.nombre, url, plan_de(org).nombre, org.plan_inicio, org.plan_fin)
+
+
+@router.post("/admin/organizadores/{organizador_id}/invitacion", status_code=status.HTTP_204_NO_CONTENT)
+def reenviar_invitacion_organizador(organizador_id: str, db: DB, sesion: SesionSuper, tareas: BackgroundTasks, request: Request):
+    """Reenvía el enlace (no le llegó, venció u olvidó su contraseña). Conserva la actual hasta que cree otra."""
+    org = _obtener(db, organizador_id)
+    registrar_actividad(db, sesion, "organizador.invitacion", f"Envió a {org.nombre} un enlace para crear su contraseña", entidad="organizador", entidad_id=org.id, request=request)
+    db.commit()
+    invitar_organizador(tareas, org)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.patch("/admin/organizadores/{organizador_id}", response_model=OrganizadorAdminOut)
@@ -236,7 +252,7 @@ def actualizar_organizador(organizador_id: str, cambios: OrganizadorActualizar, 
     """Edita la ficha, cambia el plan o su vigencia, suspende/reactiva o asigna una contraseña nueva."""
     org = _obtener(db, organizador_id)
     datos = cambios.model_dump(exclude_unset=True)
-    password = datos.pop("password", None)
+    antes = {c: getattr(org, c) for c in datos}
     if datos.get("email"):
         datos["email"] = datos["email"].lower()
     _validar_unicos(db, datos.get("email"), datos.get("ruc"), excepto=org.id)
@@ -246,11 +262,8 @@ def actualizar_organizador(organizador_id: str, cambios: OrganizadorActualizar, 
         setattr(org, campo, valor)
     if org.plan_inicio and org.plan_fin and org.plan_fin < org.plan_inicio:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "La fecha de fin del plan no puede ser anterior a la de inicio.")
-    if password:
-        org.password_hash = hash_password(password)
-    campos = sorted(datos) + (["contraseña"] if password else [])
-    accion = "organizador.suspender" if datos.get("activo") is False else "organizador.reactivar" if datos.get("activo") is True and len(datos) == 1 else "organizador.editar"
-    registrar_actividad(db, sesion, accion, f"{org.nombre}: {', '.join(campos)}", entidad="organizador", entidad_id=org.id, request=request)
+    accion, descripcion = _describir_cambio(org, antes)
+    registrar_actividad(db, sesion, accion, descripcion, entidad="organizador", entidad_id=org.id, request=request)
     if datos.get("activo") is False:
         # Suspendida: sus sesiones abiertas dejan de servir al instante (no al vencer).
         cerrar_todas(db, f"organizador:{org.id}")
@@ -258,19 +271,82 @@ def actualizar_organizador(organizador_id: str, cambios: OrganizadorActualizar, 
     return _admin_out(org, _usos(db, [org])[org.id])
 
 
-@router.delete("/admin/organizadores/{organizador_id}", status_code=status.HTTP_204_NO_CONTENT)
-def eliminar_organizador(organizador_id: str, db: DB, sesion: SesionSuper, request: Request):
-    """Solo si no tiene ferias. Con ferias, se suspende la cuenta (los datos se conservan)."""
+_ETIQUETAS = {
+    "nombre": "nombre", "ruc": "RUC", "contacto_nombre": "contacto", "telefono": "teléfono", "direccion": "dirección",
+    "ciudad": "ciudad", "sitio_web": "sitio web", "notas": "notas", "email": "correo", "plan": "plan",
+    "plan_inicio": "inicio del plan", "plan_fin": "fin del plan",
+}
+
+
+def _valor(v: object) -> str:
+    if isinstance(v, date):
+        return v.strftime("%d/%m/%Y")
+    return str(v) if v not in (None, "") else "—"
+
+
+def _describir_cambio(org: Organizador, antes: dict) -> tuple[str, str]:
+    """Acción y descripción en palabras para Registros: «Suspendió la cuenta…», «plan Básico → Premium…»."""
+    cambiados = {c: v for c, v in antes.items() if getattr(org, c) != v}
+    if "activo" in cambiados:
+        estado = ("organizador.reactivar", f"Reactivó la cuenta de {org.nombre}") if org.activo else (
+            "organizador.suspender", f"Suspendió la cuenta de {org.nombre} (se cerraron sus sesiones)")
+        otros = [c for c in cambiados if c != "activo"]
+        if not otros:
+            return estado
+    partes = []
+    for c in cambiados:
+        if c == "activo":
+            partes.append("cuenta " + ("reactivada" if org.activo else "suspendida"))
+        elif c in ("plan", "plan_inicio", "plan_fin"):
+            partes.append(f"{_ETIQUETAS[c]} {_valor(cambiados[c])} → {_valor(getattr(org, c))}")
+        else:
+            partes.append(_ETIQUETAS.get(c, c))
+    detalle = ", ".join(partes) if partes else "sin cambios"
+    return "organizador.editar", f"Editó a {org.nombre}: {detalle}"
+
+
+def _normal(t: str) -> str:
+    return " ".join(t.lower().split())
+
+
+@router.delete("/admin/organizadores/{organizador_id}", response_model=FeriaEliminada)
+def eliminar_organizador(
+    organizador_id: str,
+    db: DB,
+    sesion: SesionSuper,
+    request: Request,
+    confirmar: Annotated[str, Query(max_length=200)] = "",
+    borrar_visitantes: Annotated[bool, Query(alias="borrarVisitantes")] = True,
+):
+    """Sin ferias, se elimina directo. Con ferias, la cuenta tiene que estar suspendida y hay que escribir su nombre
+    (`confirmar`): se borran sus ferias con sus empresas, leads e inscripciones y, con `borrarVisitantes`, las cuentas
+    de visitantes que solo estaban en esas ferias."""
     org = _obtener(db, organizador_id)
-    if db.scalar(select(Feria.id).where(Feria.organizador_id == org.id).limit(1)):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            f"{org.nombre} tiene ferias registradas. Suspende la cuenta en lugar de eliminarla.",
-        )
-    registrar_actividad(db, sesion, "organizador.eliminar", f"Eliminó al organizador {org.nombre}", entidad="organizador", entidad_id=org.id, request=request)
+    ferias = list(db.scalars(select(Feria).where(Feria.organizador_id == org.id)))
+    if ferias:
+        if org.activo:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"{org.nombre} tiene {len(ferias)} ferias. Para eliminar la cuenta con todos sus datos, primero suspéndela.",
+            )
+        if _normal(confirmar) != _normal(org.nombre):
+            raise HTTPException(status.HTTP_409_CONFLICT, f"Para confirmar, escribe el nombre exacto: «{org.nombre}».")
+    inscritos = set(db.scalars(select(Inscripcion.visitante_id).where(Inscripcion.feria_id.in_([f.id for f in ferias])))) if ferias else set()
+    for f in ferias:
+        db.delete(f)
+    db.flush()
+    borrados = 0
+    if borrar_visitantes and inscritos:
+        con_otras = set(db.scalars(select(Inscripcion.visitante_id).where(Inscripcion.visitante_id.in_(inscritos))))
+        for visitante_id in inscritos - con_otras:
+            if (v := db.get(Visitante, visitante_id)) is not None:
+                db.delete(v)
+                borrados += 1
+    detalle = f" con sus {len(ferias)} ferias" + (f" y {borrados} cuentas de visitantes sin otras ferias" if borrados else "") if ferias else ""
+    registrar_actividad(db, sesion, "organizador.eliminar", f"Eliminó al organizador {org.nombre}{detalle}", entidad="organizador", entidad_id=org.id, request=request)
     db.delete(org)
     db.commit()
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return FeriaEliminada(visitantes_borrados=borrados)
 
 
 # ---------- Equipo de FeriaBot Pro (Super Administradores) ----------
@@ -278,20 +354,56 @@ def eliminar_organizador(organizador_id: str, db: DB, sesion: SesionSuper, reque
 
 @router.get("/admin/usuarios", response_model=list[SuperAdminOut])
 def listar_usuarios(db: DB, _: SesionSuper):
-    return db.scalars(select(SuperAdmin).order_by(SuperAdmin.nombre)).all()
+    return [_usuario_out(u) for u in db.scalars(select(SuperAdmin).order_by(SuperAdmin.nombre))]
 
 
 @router.post("/admin/usuarios", response_model=SuperAdminOut, status_code=status.HTTP_201_CREATED)
-def crear_usuario(data: SuperAdminCrear, db: DB, sesion: SesionSuper, request: Request):
-    """Otra persona de FeriaBot Pro con acceso completo a este panel."""
+def crear_usuario(data: SuperAdminCrear, db: DB, sesion: SesionSuper, request: Request, tareas: BackgroundTasks):
+    """Otra persona de FeriaBot Pro: administración completa o soporte (solo lectura). Recibe un enlace para crear su
+    contraseña."""
     email = data.email.lower()
     if db.scalar(select(SuperAdmin.id).where(SuperAdmin.email == email)):
         raise HTTPException(status.HTTP_409_CONFLICT, "Ya existe un usuario con ese correo.")
-    usuario = SuperAdmin(id=uid("sa-"), nombre=data.nombre.strip(), email=email, password_hash=hash_password(data.password))
+    usuario = SuperAdmin(id=uid("sa-"), nombre=data.nombre.strip(), email=email, password_hash=None, rol=data.rol)
     db.add(usuario)
-    registrar_actividad(db, sesion, "equipo.agregar", f"Dio acceso a {usuario.nombre} ({email})", entidad="superadmin", entidad_id=usuario.id, request=request)
+    rol = "soporte (solo lectura)" if data.rol == "lectura" else "administración completa"
+    registrar_actividad(db, sesion, "equipo.agregar", f"Dio acceso a {usuario.nombre} ({email}) con {rol}", entidad="superadmin", entidad_id=usuario.id, request=request)
     db.commit()
-    return usuario
+    _invitar_equipo(tareas, usuario)
+    return _usuario_out(usuario)
+
+
+def _usuario_out(u: SuperAdmin) -> SuperAdminOut:
+    return SuperAdminOut(id=u.id, nombre=u.nombre, email=u.email, rol=u.rol, acceso_activo=u.password_hash is not None, creado_en=u.creado_en)
+
+
+def _invitar_equipo(tareas: BackgroundTasks, u: SuperAdmin) -> None:
+    url = f"{settings.frontend_url.rstrip('/')}/activar?token={token_invitacion(u.id, u.password_hash, 'superadmin')}"
+    tareas.add_task(enviar_sin_fallar, enviar_invitacion_equipo, u.email, u.nombre, url, u.rol == "lectura")
+
+
+@router.patch("/admin/usuarios/{usuario_id}", response_model=SuperAdminOut)
+def cambiar_rol_usuario(usuario_id: str, data: SuperAdminRol, db: DB, sesion: SesionSuper, request: Request):
+    if usuario_id == sesion.ref_id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "No puedes cambiar tu propio rol.")
+    usuario = db.get(SuperAdmin, usuario_id)
+    if not usuario:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuario no encontrado")
+    if usuario.rol != data.rol:
+        usuario.rol = data.rol
+        rol = "soporte (solo lectura)" if data.rol == "lectura" else "administración completa"
+        registrar_actividad(db, sesion, "equipo.rol", f"Cambió el rol de {usuario.nombre} a {rol}", entidad="superadmin", entidad_id=usuario.id, request=request)
+        db.commit()
+    return _usuario_out(usuario)
+
+
+@router.post("/admin/usuarios/{usuario_id}/invitacion", status_code=status.HTTP_204_NO_CONTENT)
+def reenviar_invitacion_equipo(usuario_id: str, db: DB, _: SesionSuper, tareas: BackgroundTasks):
+    usuario = db.get(SuperAdmin, usuario_id)
+    if not usuario:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuario no encontrado")
+    _invitar_equipo(tareas, usuario)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.delete("/admin/usuarios/{usuario_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -427,6 +539,19 @@ def actividad(
         base = base.where(Auditoria.accion.like(f"{accion}%"))
     filas = db.scalars(recortar(base.order_by(Auditoria.creado_en.desc(), Auditoria.id), pagina, por_pagina)).all()
     return PaginaActividad(items=[ActividadOut.model_validate(a) for a in filas], total=total(db, base), pagina=pagina, por_pagina=por_pagina)
+
+
+@router.post("/registros/exportacion", status_code=status.HTTP_204_NO_CONTENT)
+def registrar_exportacion(
+    data: ExportacionRegistrar,
+    db: DB,
+    request: Request,
+    sesion: Annotated[Sesion, Depends(requiere("organizador", "empresa", "superadmin"))],
+):
+    """Constancia de una exportación a Excel con datos personales hecha en el navegador."""
+    registrar_actividad(db, sesion, "datos.exportar", f"Exportó a Excel {data.filas} filas: {data.que}", entidad="exportacion", request=request)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/admin/aceptaciones", response_model=PaginaAceptaciones)

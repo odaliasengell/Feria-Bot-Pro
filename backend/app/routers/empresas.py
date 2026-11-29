@@ -1,14 +1,16 @@
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Response, UploadFile, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from ..config import settings
 from ..correo import enviar_acceso_empresa, enviar_sin_fallar, rango_fechas
+from ..limites import limite
 from ..database import DB
 from ..exportar import MIME_XLSX
 from ..importar import ArchivoInvalido, leer, plantilla_xlsx
-from ..models import Empresa, UsuarioEmpresa
+from ..models import Empresa, Feria, UsuarioEmpresa
 from ..schemas import (
     EmpresaActualizar,
     EmpresaCrear,
@@ -20,7 +22,7 @@ from ..schemas import (
     UsuarioEmpresaCrear,
     UsuarioEmpresaOut,
 )
-from ..security import hash_password, requiere, sesion_opcional, solo_propio
+from ..security import hash_password, requiere, sesion_opcional, solo_propio, token_invitacion
 from ..utils import uid
 from ..planes import exigir_cupo_empresas
 from .ferias import feria_de, ids_ferias_de
@@ -39,6 +41,33 @@ def _validar_ruc_libre(db: Session, feria_id: str, ruc: str, excepto: str | None
     otra = db.scalar(q)
     if otra:
         raise HTTPException(status.HTTP_409_CONFLICT, f"El RUC {ruc} ya está registrado en esta feria ({otra}).")
+
+
+def stand_ocupado(db: Session, feria_id: str, stand: str, excepto: str | None = None) -> str | None:
+    """Nombre de la empresa que ya tiene ese stand en la feria (sin distinguir mayúsculas ni espacios), o None."""
+    stand = (stand or "").strip()
+    if not stand:
+        return None
+    q = select(Empresa.nombre).where(Empresa.feria_id == feria_id, func.upper(func.trim(Empresa.stand)) == stand.upper())
+    if excepto:
+        q = q.where(Empresa.id != excepto)
+    return db.scalar(q)
+
+
+def _validar_stand_libre(db: Session, feria_id: str, stand: str, excepto: str | None = None) -> None:
+    """Dos empresas en el mismo stand confunden al visitante (el directorio mostraría dos «A-01»)."""
+    if otra := stand_ocupado(db, feria_id, stand, excepto):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"El stand {stand.strip()} ya es de «{otra}» en esta feria.")
+
+
+def invitar(tareas: BackgroundTasks, empresa: Empresa, feria: Feria) -> None:
+    """Envía (en segundo plano) el enlace para que la empresa cree su contraseña."""
+    url = f"{settings.frontend_url.rstrip('/')}/activar?token={token_invitacion(empresa.id, empresa.password_hash)}"
+    tareas.add_task(
+        enviar_sin_fallar, enviar_acceso_empresa,
+        empresa.email, empresa.nombre, url, feria.nombre, rango_fechas(feria.fecha_inicio, feria.fecha_fin),
+        portada=feria.portada, portada_alt=feria.portada_alt,
+    )
 
 
 def obtener_empresa(db: Session, empresa_id: str) -> Empresa:
@@ -140,7 +169,6 @@ async def importar(
         resultado.validas = resultado.validas[:libres]
         resultado.errores.sort()
 
-    fechas = rango_fechas(feria.fecha_inicio, feria.fecha_fin)
     for fila in resultado.validas:
         d = fila.datos
         db.add(
@@ -157,17 +185,12 @@ async def importar(
                 descripcion="",
                 servicios=[],
                 fotos=[],
-                password_hash=hash_password(d["password"]) if d.get("password") else None,
             )
         )
     db.commit()
-    for fila in resultado.validas:
-        if fila.datos.get("password"):
-            tareas.add_task(
-                enviar_sin_fallar, enviar_acceso_empresa,
-                fila.datos["email"], fila.datos["nombre"], fila.datos["password"], feria.nombre, fechas,
-                portada=feria.portada, portada_alt=feria.portada_alt,
-            )
+    # Cada empresa recibe su enlace para crear la contraseña.
+    for empresa in db.scalars(select(Empresa).where(Empresa.feria_id == feria.id, Empresa.email.in_([f.datos["email"] for f in resultado.validas]))):
+        invitar(tareas, empresa, feria)
     return ImportacionOut(
         creadas=len(resultado.validas),
         errores=[ErrorImportacion(fila=n, motivo=m) for n, m in resultado.errores],
@@ -182,27 +205,28 @@ def obtener(empresa_id: str, db: DB, sesion: Annotated[Sesion | None, Depends(se
 
 @router.post("", response_model=EmpresaOut, status_code=status.HTTP_201_CREATED)
 def crear(data: EmpresaCrear, db: DB, tareas: BackgroundTasks, sesion: Annotated[Sesion, Depends(requiere("organizador"))]):
-    campos = data.model_dump(exclude={"password"})
+    campos = data.model_dump()
     campos["email"] = campos["email"].lower()
     _validar_email_libre(db, campos["email"])
     feria = feria_de(db, data.feria_id, sesion)
     exigir_cupo_empresas(db, feria)
     _validar_ruc_libre(db, feria.id, data.ruc)
-    empresa = Empresa(
-        **campos,
-        id=uid("emp-"),
-        password_hash=hash_password(data.password) if data.password else None,
-    )
+    _validar_stand_libre(db, feria.id, data.stand)
+    empresa = Empresa(**campos, id=uid("emp-"), password_hash=None)
     db.add(empresa)
     db.commit()
-    if data.password:
-        # En segundo plano: la empresa se crea aunque el correo falle.
-        tareas.add_task(
-            enviar_sin_fallar, enviar_acceso_empresa,
-            empresa.email, empresa.nombre, data.password, feria.nombre, rango_fechas(feria.fecha_inicio, feria.fecha_fin),
-            portada=feria.portada, portada_alt=feria.portada_alt,
-        )
+    # En segundo plano: la empresa se crea aunque el correo falle (el organizador puede reenviar el enlace).
+    invitar(tareas, empresa, feria)
     return empresa
+
+
+@router.post("/{empresa_id}/invitacion", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(limite("invitaciones", 20, 600))])
+def reenviar_invitacion(empresa_id: str, db: DB, tareas: BackgroundTasks, sesion: Annotated[Sesion, Depends(requiere("organizador"))]):
+    """El organizador reenvía el enlace (no le llegó, venció o la empresa olvidó su contraseña). Si ya tenía
+    contraseña, la conserva hasta que cree una nueva con el enlace."""
+    empresa = empresa_de(db, empresa_id, sesion)
+    invitar(tareas, empresa, empresa.feria)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.patch("/{empresa_id}", response_model=EmpresaOut)
@@ -216,7 +240,6 @@ def actualizar(
     empresa = empresa_de(db, empresa_id, sesion)
 
     datos = cambios.model_dump(exclude_unset=True)
-    password = datos.pop("password", None)
     if datos.get("email"):
         datos["email"] = datos["email"].lower()
         _validar_email_libre(db, datos["email"], excepto=empresa.id)
@@ -229,12 +252,13 @@ def actualizar(
             _validar_ruc_libre(db, empresa.feria_id, ruc, excepto=empresa.id)
             empresa.ruc = ruc
 
+    if datos.get("stand") and datos["stand"].strip().upper() != (empresa.stand or "").strip().upper():
+        _validar_stand_libre(db, empresa.feria_id, datos["stand"], excepto=empresa.id)
+
     for campo, valor in datos.items():
         if valor is None and campo not in _ANULABLES:
             continue
         setattr(empresa, campo, valor)
-    if password:
-        empresa.password_hash = hash_password(password)
 
     db.commit()
     return empresa

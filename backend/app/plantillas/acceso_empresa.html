@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
-  Correo a la empresa con su acceso al panel (correo y contraseña asignada por el organizador).
-  Variables: $$portada_src, $$portada_alt (bloque PORTADA opcional), $$empresa, $$feria, $$fechas, $$email, $$password, $$url_ingresar, $$app
+  Invitación a la empresa: enlace para que cree su propia contraseña (vence en 7 días, sirve una vez).
+  Variables: $$portada_src, $$portada_alt (bloque PORTADA opcional), $$empresa, $$feria, $$fechas, $$email, $$url_activar, $$app
   Los clientes de correo ignoran <style> y CSS moderno: todo va en style="" y el diseño con tablas.
   Vista previa sin enviar nada:  .\.venv\Scripts\python -m app.correo empresa
 -->
@@ -64,14 +64,6 @@
                 <tr>
                   <td style="padding:0 20px 12px;font-family:'JetBrains Mono',Consolas,'Courier New',monospace;font-size:16px;font-weight:700;color:#0a0e1c;">$email</td>
                 </tr>
-                <tr>
-                  <td style="padding:4px 20px 6px;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;color:#868789;">Contraseña</td>
-                </tr>
-                <tr>
-                  <td style="padding:0 20px 16px;">
-                    <span style="font-family:'JetBrains Mono',Consolas,'Courier New',monospace;font-size:16px;font-weight:700;color:#116329;background-color:#e2fff0;border:1px solid #70ffaf;border-radius:6px;padding:3px 10px;">$password</span>
-                  </td>
-                </tr>
               </table>
             </td>
           </tr>
@@ -79,7 +71,7 @@
           <tr>
             <td style="padding:12px 32px 8px;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
               <p style="margin:0;font-size:14px;line-height:1.6;color:#475269;">
-                Te recomendamos cambiar la contraseña en <strong style="color:#0a0e1c;">Perfil</strong> después de entrar por primera vez.
+                Para entrar, crea tu contraseña con el botón. Solo tú la conocerás. El enlace vence en 7 días y sirve una sola vez; si vence, pide a la organización de la feria que te lo reenvíe.
               </p>
             </td>
           </tr>
@@ -87,7 +79,7 @@
           <!-- Botón -->
           <tr>
             <td align="center" style="padding:16px 32px 32px;">
-              <a href="$url_ingresar" style="display:inline-block;background-color:#0a0e1c;color:#ffffff;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;font-weight:600;text-decoration:none;padding:12px 24px;border-radius:8px;">Entrar a mi panel</a>
+              <a href="$url_activar" style="display:inline-block;background-color:#0a0e1c;color:#ffffff;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;font-weight:600;text-decoration:none;padding:12px 24px;border-radius:8px;">Crear mi contraseña</a>
             </td>
           </tr>
 

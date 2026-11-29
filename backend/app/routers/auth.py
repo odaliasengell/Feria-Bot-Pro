@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 
 from ..config import settings
+from ..correo import enviar_aviso_cuenta_existente, enviar_aviso_sin_cuenta, enviar_sin_fallar
 from ..database import DB
 from ..limites import exigir_cuenta_libre, limitar_clave, limite, registrar_exito, registrar_fallo
 from ..models import Empresa, Organizador, SesionAbierta, SuperAdmin, UsuarioEmpresa, Visitante
@@ -14,6 +15,8 @@ from ..schemas import (
     EnviarCodigoOut,
     LoginPassword,
     LoginVisitante,
+    InvitacionActivar,
+    InvitacionInfo,
     LoginVisitanteCorreo,
     MiCuentaOut,
     RecuperarCambiar,
@@ -21,8 +24,9 @@ from ..schemas import (
     Sesion,
     TokenOut,
 )
+from ..planes import plan_de
 from ..registros import registrar_acceso
-from ..security import hash_password, requiere, verificar_password
+from ..security import INVITACION_INVALIDA, cuenta_de_invitacion, hash_password, leer_invitacion, requiere, verificar_password
 from ..sesiones import abiertas, abrir, cerrar, cerrar_todas, cuenta_de, renovar
 from ..verificacion import crear_y_enviar, verificar
 from .empresas import correo_libre
@@ -98,7 +102,7 @@ def _sesion_de(cuenta: Cuenta) -> Sesion:
     if isinstance(cuenta, Organizador) and not cuenta.activo:
         raise HTTPException(status.HTTP_403_FORBIDDEN, CUENTA_SUSPENDIDA)
     role = "empresa" if isinstance(cuenta, Empresa) else "superadmin" if isinstance(cuenta, SuperAdmin) else "organizador"
-    return Sesion(role=role, ref_id=cuenta.id, nombre=cuenta.nombre)
+    return Sesion(role=role, ref_id=cuenta.id, nombre=cuenta.nombre, solo_lectura=isinstance(cuenta, SuperAdmin) and cuenta.rol == "lectura")
 
 
 # Límites por IP pensados para una feria, donde cientos de personas comparten el wifi del lugar (la misma IP): son
@@ -157,7 +161,7 @@ def login_empresa(data: LoginPassword, db: DB, request: Request):
 
 
 @router.post("/visitante", response_model=TokenOut, dependencies=LIMITE_VISITANTE)
-def login_visitante(data: LoginVisitante, db: DB):
+def login_visitante(data: LoginVisitante, db: DB, request: Request):
     """Ingreso con el código de la tarjeta o el contenido del QR. Con correo se usa /auth/visitante/correo."""
     if "@" in data.codigo:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Para ingresar con tu correo primero pide un código de verificación.")
@@ -169,6 +173,8 @@ def login_visitante(data: LoginVisitante, db: DB):
         )
     # Con solo el código (impreso en la tarjeta) se ve la tarjeta; editar o borrar la cuenta pide confirmar el correo.
     # Si el visitante no dio correo no hay otro factor posible: su código basta.
+    registrar_acceso(db, rol="visitante", actor_id=v.id, actor_nombre=v.nombre, accion="auth.ingreso",
+                     descripcion=f"Ingresó con el código de su tarjeta ({v.codigo})", request=request)
     return abrir(db, Sesion(role="visitante", ref_id=v.id, nombre=v.nombre, verificado=not v.email))
 
 
@@ -180,21 +186,27 @@ def enviar_codigo(data: EnviarCodigo, db: DB):
     email = data.email.lower()
     limitar_clave(f"codigo:{email}", *CODIGOS_POR_CORREO)
     existe = db.scalar(select(Visitante.id).where(Visitante.email == email)) is not None
+    # Misma respuesta exista o no la cuenta (si no, se podría averiguar quién está registrado): lo que corresponde
+    # se le explica por correo al dueño de esa dirección.
     if data.proposito == "registro" and existe:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Ya tienes una cuenta con ese correo. Ingresa con tu correo para inscribirte a esta feria.")
-    if data.proposito == "ingreso" and not existe:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No hay un visitante registrado con ese correo. ¿Ya te registraste?")
-    crear_y_enviar(db, email, data.proposito)
+        enviar_sin_fallar(enviar_aviso_cuenta_existente, email)
+    elif data.proposito in ("ingreso", "confirmar") and not existe:
+        enviar_sin_fallar(enviar_aviso_sin_cuenta, email)
+    else:
+        guardado = "ingreso" if data.proposito == "confirmar" else data.proposito
+        crear_y_enviar(db, email, guardado, texto=data.proposito)
     return EnviarCodigoOut(email=email, minutos=settings.codigo_minutos)
 
 
 @router.post("/visitante/correo", response_model=TokenOut, dependencies=LIMITE_VISITANTE)
-def login_visitante_correo(data: LoginVisitanteCorreo, db: DB):
+def login_visitante_correo(data: LoginVisitanteCorreo, db: DB, request: Request):
     email = data.email.lower()
     v = db.scalar(select(Visitante).where(Visitante.email == email))
     if not v:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No hay un visitante registrado con ese correo.")
     verificar(db, email, "ingreso", data.codigo)
+    registrar_acceso(db, rol="visitante", actor_id=v.id, actor_nombre=v.nombre, accion="auth.ingreso",
+                     descripcion=f"Ingresó con su correo ({email})", request=request)
     db.commit()
     # Confirmó su correo: puede editar y borrar su cuenta.
     return abrir(db, Sesion(role="visitante", ref_id=v.id, nombre=v.nombre, verificado=True))
@@ -307,6 +319,42 @@ def cambiar_correo(data: CambiarCorreo, db: DB, sesion: SesionConPassword, reque
         db.commit()
     # Sigue la misma sesión con el nombre actualizado.
     return renovar(db, _sesion_de(cuenta).model_copy(update={"sid": sesion.sid}))
+
+
+def _cuenta_invitada(db: DB, token: str) -> Empresa | Organizador | SuperAdmin:
+    tipo, cuenta_id = cuenta_de_invitacion(token)
+    cuenta = db.get({"empresa": Empresa, "organizador": Organizador, "superadmin": SuperAdmin}[tipo], cuenta_id)
+    if not cuenta:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, INVITACION_INVALIDA)
+    leer_invitacion(token, cuenta.password_hash)  # vencido o ya usado: 400
+    return cuenta
+
+
+@router.get("/invitacion", response_model=InvitacionInfo, dependencies=LIMITE_LOGIN)
+def ver_invitacion(token: str, db: DB):
+    """A quién pertenece el enlace de invitación (la página lo muestra antes de crear la contraseña)."""
+    cuenta = _cuenta_invitada(db, token)
+    if isinstance(cuenta, SuperAdmin):
+        rol = "solo lectura (soporte)" if cuenta.rol == "lectura" else "administración"
+        return InvitacionInfo(rol="superadmin", empresa=cuenta.nombre, email=cuenta.email, feria=f"Equipo de FeriaBot Pro · {rol}")
+    if isinstance(cuenta, Organizador):
+        return InvitacionInfo(rol="organizador", empresa=cuenta.nombre, email=cuenta.email, feria=f"Plan {plan_de(cuenta).nombre}")
+    return InvitacionInfo(rol="empresa", empresa=cuenta.nombre, email=cuenta.email, feria=cuenta.feria.nombre)
+
+
+@router.post("/invitacion", response_model=TokenOut, dependencies=LIMITE_LOGIN)
+def activar_invitacion(data: InvitacionActivar, db: DB, request: Request):
+    """La empresa o el organizador crea su contraseña con el enlace y queda dentro de su panel. El enlace deja de
+    servir. Un organizador suspendido no puede entrar (403)."""
+    cuenta = _cuenta_invitada(db, data.token)
+    sesion = _sesion_de(cuenta)
+    cuenta.password_hash = hash_password(data.password)
+    cerrar_todas(db, f"{sesion.role}:{cuenta.id}")
+    registrar_acceso(
+        db, rol=sesion.role, actor_id=cuenta.id, actor_nombre=cuenta.nombre,
+        accion="auth.password", descripcion="Creó su contraseña con el enlace de invitación", request=request,
+    )
+    return abrir(db, sesion)
 
 
 @router.get("/cuenta", response_model=MiCuentaOut)

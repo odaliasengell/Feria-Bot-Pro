@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import Engine
 
+from .config import settings
 from .utils import ahora, uid
 
 
@@ -167,9 +168,9 @@ def _agregar_planes(engine: Engine) -> None:
                 conn.execute(
                     text(
                         "INSERT INTO organizadores (id, nombre, email, password_hash, plan, plan_inicio, plan_fin, activo, notas, creado_en) "
-                        "VALUES (:id, 'Organización', :email, '', 'premium', CURDATE(), DATE_ADD(CURDATE(), INTERVAL 1 YEAR), 1, '', NOW())"
+                        "VALUES (:id, :nombre, :email, '', 'premium', CURDATE(), DATE_ADD(CURDATE(), INTERVAL 1 YEAR), 1, '', NOW())"
                     ),
-                    {"id": primero, "email": "sin-correo@feriabot.local"},
+                    {"id": primero, "nombre": settings.admin_nombre, "email": "sin-correo@feriabot.local"},
                 )
             if primero:
                 conn.execute(text("UPDATE ferias SET organizador_id = :id"), {"id": primero})
@@ -273,6 +274,30 @@ def _agregar_canal(engine: Engine) -> None:
             conn.execute(text(f"ALTER TABLE canales_registro CONVERT TO CHARACTER SET {charset} COLLATE {objetivo}"))
 
 
+def _seguimiento_mensajes(engine: Engine) -> None:
+    """Mensajes de Contacto: marcar como respondido y archivar."""
+    columnas = {c["name"] for c in inspect(engine).get_columns("mensajes_contacto")}
+    with engine.begin() as conn:
+        if "respondido_en" not in columnas:
+            conn.execute(text("ALTER TABLE mensajes_contacto ADD COLUMN respondido_en DATETIME NULL"))
+        if "archivado_en" not in columnas:
+            conn.execute(text("ALTER TABLE mensajes_contacto ADD COLUMN archivado_en DATETIME NULL"))
+
+
+def _invitaciones_y_roles(engine: Engine) -> None:
+    """Organizadores y equipo pueden existir sin contraseña (la crean con su enlace de invitación) y el equipo tiene
+    rol: «total» o «lectura» (soporte)."""
+    for tabla in ("organizadores", "super_admins"):
+        col = next((c for c in inspect(engine).get_columns(tabla) if c["name"] == "password_hash"), None)
+        if col is not None and not col.get("nullable", True):
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE {tabla} MODIFY password_hash VARCHAR(255) NULL"))
+    columnas = {c["name"] for c in inspect(engine).get_columns("super_admins")}
+    if "rol" not in columnas:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE super_admins ADD COLUMN rol VARCHAR(20) NOT NULL DEFAULT 'total' AFTER password_hash"))
+
+
 def _agregar_email_contacto(engine: Engine) -> None:
     """Correo de contacto público de la empresa (empieza vacío: el de acceso no se copia para no publicarlo)."""
     columnas = {c["name"] for c in inspect(engine).get_columns("empresas")}
@@ -338,3 +363,5 @@ def migrar(engine: Engine) -> None:
     _agregar_canal(engine)
     _agregar_email_contacto(engine)
     _agregar_rubro_feria(engine)
+    _invitaciones_y_roles(engine)
+    _seguimiento_mensajes(engine)

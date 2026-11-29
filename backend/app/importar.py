@@ -88,18 +88,21 @@ def leer(contenido: bytes, db: Session, feria_id: str) -> Resultado:
     resultado = Resultado()
     vistos: set[str] = set()
     rucs: set[str] = set()
+    stands: set[str] = set()
     for n, fila in enumerate(filas, start=2):
         datos = {c: _celda(fila[i]) if i < len(fila) else "" for c, i in posiciones.items()}
         if not any(datos.values()):
             continue  # fila vacía
         if n - 1 > MAX_FILAS:
             raise ArchivoInvalido(f"El archivo tiene más de {MAX_FILAS} empresas.")
-        motivo = _validar(datos, vistos, db) or _validar_ruc(datos, rucs, db, feria_id)
+        motivo = _validar(datos, vistos, db) or _validar_ruc(datos, rucs, db, feria_id) or _validar_stand(datos, stands, db, feria_id)
         if motivo:
             resultado.errores.append((n, motivo))
         else:
             vistos.add(datos["email"])
             rucs.add(datos["ruc"])
+            if datos.get("stand"):
+                stands.add(datos["stand"].strip().upper())
             resultado.validas.append(FilaValida(n, datos))
     wb.close()
     return resultado
@@ -123,9 +126,20 @@ def _validar(datos: dict[str, str], vistos: set[str], db: Session) -> str | None
         select(UsuarioEmpresa.id).where(UsuarioEmpresa.email == datos["email"])
     ):
         return f"Ya existe una cuenta con el correo {datos['email']}."
-    password = datos.get("password", "")
-    if password and len(password) < 6:
-        return "La contraseña debe tener al menos 6 caracteres."
+    return None
+
+
+def _validar_stand(datos: dict[str, str], vistos: set[str], db: Session, feria_id: str) -> str | None:
+    """El stand (opcional) no puede repetirse en el archivo ni ser de otra empresa de la feria."""
+    from .routers.empresas import stand_ocupado  # import tardío: el router importa este módulo
+
+    stand = (datos.get("stand") or "").strip()
+    if not stand:
+        return None
+    if stand.upper() in vistos:
+        return f"El stand {stand} está repetido en el archivo."
+    if otra := stand_ocupado(db, feria_id, stand):
+        return f"El stand {stand} ya es de «{otra}» en esta feria."
     return None
 
 
@@ -163,7 +177,7 @@ def plantilla_xlsx() -> bytes:
         "Una empresa por fila, desde la fila 2 de la hoja Empresas. No cambies los títulos de la fila 1.",
         "Obligatorias: nombre, ruc y email (columnas oscuras). El correo no puede repetirse.",
         "ruc: los 13 dígitos del RUC (por ejemplo 1790012345001). No puede repetirse dentro de la feria.",
-        "password (opcional, mínimo 6 caracteres): si la pones, la empresa puede entrar a su panel y recibe un correo con su acceso.",
+        "Cada empresa recibe en su correo un enlace para crear su contraseña: no hace falta ponerla aquí.",
         "Las filas con errores no se cargan; el resultado indica el número de fila y el motivo. Las demás sí se cargan.",
     ]
     for i, linea in enumerate(lineas, start=1):

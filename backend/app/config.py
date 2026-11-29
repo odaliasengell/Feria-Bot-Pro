@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_user: str = ""
     smtp_password: str = ""
+    # STARTTLS en el puerto 587. Vacío = automático: sí en servidores reales, no en uno local de pruebas
+    # (Mailpit en Docker, localhost), que no tiene certificado.
+    smtp_starttls: bool | None = None
     mail_from_name: str = "FeriaBot Pro"
     # Correo remitente. Vacío = el mismo SMTP_USER (Gmail). Con un relay como Brevo el usuario SMTP no es un
     # correo real: aquí va el remitente verificado en ese servicio.

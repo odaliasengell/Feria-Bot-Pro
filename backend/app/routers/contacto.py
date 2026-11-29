@@ -4,7 +4,7 @@ configurado, también se le envían."""
 
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import func, select
 
 from ..correo import enviar_mensaje_contacto, enviar_sin_fallar
@@ -77,10 +77,21 @@ def guardar_datos(data: DatosContacto, db: DB, sesion: SesionSuper, request: Req
 
 
 @router.get("/admin/contacto/mensajes", response_model=PaginaMensajes)
-def mensajes(db: DB, _: SesionSuper, pagina: PaginaParam = 1, por_pagina: PorPaginaParam = 25):
-    base = select(MensajeContacto)
+def mensajes(
+    db: DB,
+    _: SesionSuper,
+    pagina: PaginaParam = 1,
+    por_pagina: PorPaginaParam = 25,
+    archivados: Annotated[bool, Query()] = False,
+):
+    """Bandeja (sin los archivados) o los archivados. `sinLeer` cuenta los de la bandeja."""
+    base = select(MensajeContacto).where(
+        MensajeContacto.archivado_en.is_not(None) if archivados else MensajeContacto.archivado_en.is_(None)
+    )
     filas = db.scalars(recortar(base.order_by(MensajeContacto.creado_en.desc(), MensajeContacto.id), pagina, por_pagina)).all()
-    sin_leer = db.scalar(select(func.count()).select_from(MensajeContacto).where(MensajeContacto.leido_en.is_(None))) or 0
+    sin_leer = db.scalar(
+        select(func.count()).select_from(MensajeContacto).where(MensajeContacto.leido_en.is_(None), MensajeContacto.archivado_en.is_(None))
+    ) or 0
     return PaginaMensajes(
         items=[MensajeContactoOut.model_validate(m) for m in filas], total=total(db, base), pagina=pagina, por_pagina=por_pagina, sin_leer=sin_leer,
     )
@@ -88,9 +99,29 @@ def mensajes(db: DB, _: SesionSuper, pagina: PaginaParam = 1, por_pagina: PorPag
 
 @router.patch("/admin/contacto/mensajes/{mensaje_id}", response_model=MensajeContactoOut)
 def marcar(mensaje_id: str, data: MensajeLeido, db: DB, _: SesionSuper):
+    """Leído / respondido / archivado. Responder o archivar lo da también por leído."""
     m = db.get(MensajeContacto, mensaje_id)
     if not m:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Mensaje no encontrado")
-    m.leido_en = ahora() if data.leido else None
+    t = ahora()
+    if data.leido is not None:
+        m.leido_en = (m.leido_en or t) if data.leido else None
+    if data.respondido is not None:
+        m.respondido_en = (m.respondido_en or t) if data.respondido else None
+    if data.archivado is not None:
+        m.archivado_en = (m.archivado_en or t) if data.archivado else None
+    if (data.respondido or data.archivado) and m.leido_en is None:
+        m.leido_en = t
     db.commit()
     return m
+
+
+@router.delete("/admin/contacto/mensajes/{mensaje_id}", status_code=status.HTTP_204_NO_CONTENT)
+def eliminar_mensaje(mensaje_id: str, db: DB, sesion: SesionSuper, request: Request):
+    m = db.get(MensajeContacto, mensaje_id)
+    if not m:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Mensaje no encontrado")
+    registrar_actividad(db, sesion, "contacto.eliminar", f"Eliminó el mensaje de Contacto de {m.nombre}", entidad="mensaje", entidad_id=m.id, request=request)
+    db.delete(m)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

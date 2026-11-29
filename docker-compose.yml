@@ -2,7 +2,9 @@
 #
 #   docker compose up --build
 #
-# Abre http://localhost:8080. Levanta MySQL, la API (FastAPI) y la web (React servida con nginx).
+# Abre http://localhost:8080. Levanta MySQL, la API (FastAPI), la web (React servida con nginx) y Mailpit:
+# los correos (códigos, tarjetas, invitaciones) no salen a internet y se ven en http://localhost:8025.
+# Para enviar correos de verdad pon SMTP_HOST, SMTP_USER y SMTP_PASSWORD en el .env.
 # Es para desarrollo y demostraciones: los valores por defecto NO son para producción.
 # Para cambiarlos crea un archivo .env junto a este (ver .env.docker.example).
 
@@ -44,13 +46,24 @@ services:
       CLAVE_CIFRADO: ${CLAVE_CIFRADO:-}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
       CORS_ORIGINS: '["${FRONTEND_URL:-http://localhost:8080}"]'
-      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      # Por defecto, Mailpit (correo de pruebas). Con un SMTP real en el .env se usa ese.
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-feriabot}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-feriabot}
       MAIL_FROM: ${MAIL_FROM:-}
       PAYPHONE_DEMO: ${PAYPHONE_DEMO:-true}
     # La API no se publica: se entra por la web (http://localhost:8080/api/...).
+
+  # Correo de pruebas: recibe todo lo que envía la API y lo muestra en http://localhost:8025 (no sale a internet).
+  mailpit:
+    image: axllent/mailpit:v1.21.8
+    restart: unless-stopped
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+    ports:
+      - "${PUERTO_CORREO:-8025}:8025"
 
   web:
     build: ./frontend

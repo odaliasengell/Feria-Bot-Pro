@@ -1,14 +1,16 @@
+from datetime import date
 from typing import Annotated
 
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import selectinload
 
+from ..registros import registrar_actividad
 from ..database import DB
 from ..exportar import MIME_XLSX, generar_xlsx, nombre_archivo
-from ..models import CALIFICACIONES, Empresa, Feria, Lead, Visitante
+from ..models import CALIFICACIONES, Empresa, Feria, Inscripcion, Lead, Visitante
 from ..paginacion import BuscarParam, PaginaParam, PorPaginaParam, coincide, recortar, total
 from ..schemas import (
     Calificacion,
@@ -194,6 +196,7 @@ def por_visitante(
 )
 def exportar(
     db: DB,
+    request: Request,
     sesion: Annotated[Sesion, Depends(requiere("organizador", "empresa", "superadmin"))],
     feria_id: Annotated[str | None, Query(alias="feriaId")] = None,
     empresa_id: Annotated[str | None, Query(alias="empresaId")] = None,
@@ -210,6 +213,8 @@ def exportar(
     else:
         base = "todos"
     archivo = nombre_archivo(base)
+    registrar_actividad(db, sesion, "datos.exportar", f"Exportó a Excel {len(leads)} leads ({base})", entidad="leads", request=request)
+    db.commit()
     return Response(
         content=generar_xlsx(list(leads)),
         media_type=MIME_XLSX,
@@ -276,5 +281,14 @@ def guardar(
         registrado_por = sesion.usuario_nombre or empresa.nombre
         lead = Lead(id=uid("lead-"), **data.model_dump(), registrado_por=registrado_por, creado_en=t, actualizado_en=t)
         db.add(lead)
+        # Escanearlo en un stand durante la feria prueba que vino: si en la puerta no se registró su entrada, queda
+        # registrada ahora (si no, los reportes dirían que «no asistió» alguien con contactos en los stands).
+        feria = empresa.feria
+        if feria.fecha_inicio <= date.today() <= feria.fecha_fin:
+            ins = db.scalar(
+                select(Inscripcion).where(Inscripcion.feria_id == feria.id, Inscripcion.visitante_id == data.visitante_id)
+            )
+            if ins is not None and ins.asistio_en is None:
+                ins.asistio_en = t
     db.commit()
     return lead

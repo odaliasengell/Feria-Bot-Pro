@@ -4,7 +4,7 @@ Las fechas se guardan en UTC; los días y las horas se agrupan en hora local (se
 """
 
 from collections import Counter
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
