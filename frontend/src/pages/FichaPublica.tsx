@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import PaginaSitio from '../components/SitioLayout';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { CalendarDays, CalendarPlus, CheckCircle2, ScanLine, Globe, ImageIcon, Mail, MapPin, MessageCircle, Phone, UserRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ApiError, empresasApi, feriasApi, inscripcionesApi, vistasApi } from '../services/api';
@@ -13,6 +13,9 @@ import Volver from '../components/Volver';
 /** Ficha digital de una empresa. Es lo que abre el QR del stand. */
 export default function FichaPublica() {
   const { id = '' } = useParams();
+  // Solo el QR del stand (escaneado con la cámara o en la app) cuenta como visita; el directorio no.
+  const [params] = useSearchParams();
+  const desdeQr = params.get('qr') === '1';
   const { session } = useAuth();
   const { data, cargando, error: errorCarga, recargar } = useAsync(async () => {
     const empresa = await empresasApi.obtener(id);
@@ -47,7 +50,7 @@ export default function FichaPublica() {
   });
 
   useEffect(() => {
-    if (empresa && session?.role === 'visitante' && session.refId) {
+    if (empresa && desdeQr && session?.role === 'visitante' && session.refId) {
       vistasApi
         .registrar(session.refId, empresa.id)
         .then(() => setRegistrada(true))
@@ -56,7 +59,7 @@ export default function FichaPublica() {
           if (e instanceof ApiError && e.status === 403) setNoInscrito(true);
         });
     }
-  }, [empresa, session]);
+  }, [empresa, session, desdeQr]);
 
   async function inscribirme() {
     if (!empresa || !session?.refId) return;

@@ -208,7 +208,7 @@ textarea.input { resize: vertical; min-height: 44px; }
 .alert svg { color: var(--tone); vertical-align: -4px; margin-right: 8px; }
 
 /* ---------- modal ---------- */
-.modal-backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(10, 14, 28, 0.45); backdrop-filter: blur(2px); display: grid; place-items: center; padding: 16px; animation: fade 0.15s; }
+.modal-backdrop { position: fixed; inset: 0; z-index: 170; background: rgba(10, 14, 28, 0.45); backdrop-filter: blur(2px); display: grid; place-items: center; padding: 16px; animation: fade 0.15s; }
 .modal { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--paper); border-radius: var(--r-xl); border: 1px solid var(--line); box-shadow: var(--shadow-lg); animation: pop 0.18s ease-out; }
 .modal-wide { width: min(820px, 100%); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--line); }
@@ -885,7 +885,7 @@ textarea.input { resize: vertical; min-height: 44px; }
 @media (max-width: 480px) { .fuerza-requisitos { grid-template-columns: 1fr; } }
 
 /* ---------- Avisos emergentes ---------- */
-.toasts { position: fixed; right: 20px; bottom: 20px; z-index: 100; display: flex; flex-direction: column; gap: 10px; width: min(380px, calc(100vw - 32px)); pointer-events: none; }
+.toasts { position: fixed; right: 20px; bottom: 20px; z-index: 190; display: flex; flex-direction: column; gap: 10px; width: min(380px, calc(100vw - 32px)); pointer-events: none; }
 .toast { pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; padding: 12px 12px 12px 14px; background: var(--paper); border: 1px solid var(--line); border-left: 4px solid var(--moss); border-radius: var(--r); box-shadow: var(--shadow-lg); font-size: 0.9rem; color: var(--ink); animation: toast-entra 0.22s ease-out; }
 .toast-icon { flex: none; margin-top: 1px; }
 .toast-texto { flex: 1; line-height: 1.4; }
@@ -1402,7 +1402,8 @@ textarea.input { resize: vertical; min-height: 44px; }
 .plan-opcion span { font-size: 0.76rem; color: var(--slate); }
 .plan-opcion:hover { border-color: var(--ink); }
 .plan-opcion.is-elegido { border-color: var(--moss); box-shadow: inset 0 0 0 1px var(--moss); background: var(--mint-soft); }
-.org-fechas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+/* Una fecha por línea: en dos columnas se cortaba («29/11/202»). */
+.org-fechas { display: grid; grid-template-columns: 1fr; gap: 8px; }
 .org-fechas .input { padding-left: 8px; padding-right: 6px; }
 .org-rapidos { display: flex; gap: 6px; flex-wrap: wrap; }
 .org-activo { display: flex; gap: 10px; align-items: flex-start; padding-top: 10px; border-top: 1px solid var(--line); cursor: pointer; }
@@ -1674,18 +1675,26 @@ textarea.input { resize: vertical; min-height: 44px; }
 
 /* ---------- Página principal (estilo profesional) ---------- */
 .lp-eyebrow { display: inline-block; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--moss); }
-.lp-hero { max-width: 1200px; margin: 0 auto; padding: 88px clamp(16px, 4vw, 24px) 72px; display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 56px; align-items: center; }
-.lp-hero h1 { font-family: var(--font-display); font-size: clamp(2.3rem, 5vw, 3.6rem); line-height: 1.05; letter-spacing: -0.03em; margin: 14px 0 20px; max-width: 16ch; }
+.lp-hero { max-width: 1200px; margin: 0 auto; padding: 40px clamp(16px, 4vw, 24px) 28px; display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 56px; align-items: center; }
+.lp-hero h1 { font-family: var(--font-display); font-size: clamp(2.3rem, 5vw, 3.6rem); line-height: 1.05; letter-spacing: -0.03em; margin: 10px 0 16px; max-width: 16ch; }
 .lp-lead { color: var(--slate); font-size: 1.15rem; line-height: 1.55; max-width: 52ch; }
-.lp-ctas { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
-.lp-garantias { list-style: none; padding: 0; margin: 24px 0 0; display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--slate); font-size: 0.92rem; }
+.lp-ctas { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+.lp-garantias { list-style: none; padding: 0; margin: 18px 0 0; display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--slate); font-size: 0.92rem; }
 .lp-garantias li { display: inline-flex; align-items: center; gap: 6px; }
 .lp-garantias svg { color: var(--moss); }
 .lp-visitante { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--slate); font-size: 0.95rem; }
 .lp-visitante a { font-weight: 700; }
+/* En pantallas anchas el menú ya ofrece «¿Vas a una feria?»: no se repite en el hero. */
+@media (min-width: 1181px) { .lp-visitante { display: none; } }
+.lp-pista { display: inline-flex; align-items: center; gap: 6px; margin-top: 20px; font-size: 0.9rem; font-weight: 600; color: var(--slate); text-decoration: none; transition: opacity 0.25s, visibility 0.25s; }
+.lp-pista:hover { color: var(--ink); }
+.lp-pista svg { animation: lp-pista-baja 1.6s ease-in-out infinite; }
+.lp-pista.is-oculta { opacity: 0; visibility: hidden; }
+@keyframes lp-pista-baja { 50% { transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .lp-pista svg { animation: none; } .lp-pista { transition: none; } }
 .lp-visual { height: 420px; }
 @media (max-width: 960px) {
-  .lp-hero { grid-template-columns: 1fr; padding-top: 56px; gap: 40px; }
+  .lp-hero { grid-template-columns: 1fr; padding-top: 32px; gap: 40px; }
   .lp-visual { display: none; }
 }
 
@@ -2265,3 +2274,71 @@ button.bottom-link { border: 0; background: transparent; font: inherit; font-siz
 .ayuda-contacto > svg { flex: none; color: var(--moss); }
 .ayuda-contacto > div { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 @media (max-width: 600px) { .guia-pasos li { padding: 14px 16px; } .ayuda-contacto { flex-wrap: wrap; } }
+.texto-alerta { color: var(--crimson); font-weight: 700; }
+.texto-aviso { color: #9a6700; font-weight: 700; }
+
+/* Control de acceso: una credencial que ya entró se ve en ámbar (no en verde como una entrada correcta). */
+.acceso-repetida { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding: 32px 24px; background: #fff8e6; border: 2px solid #d29922; }
+.acceso-repetida > svg, .acceso-repetida h2 { color: #9a6700; }
+.acceso-repetida h2 { font-family: var(--font-display); font-size: 1.45rem; letter-spacing: -0.02em; }
+.acceso-repetida-aviso { margin: 0; font-weight: 600; color: var(--ink); }
+/* El código manual va arriba de la cámara: siempre a la vista, sin bajar. */
+.scan-estacion .manual { padding: 0 0 2px 8px; }
+
+/* Eliminar feria: sugerencia de descargar el reporte y casilla para las cuentas de visitantes. */
+.eliminar-reporte { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border-radius: var(--r); background: var(--canvas); border: 1px solid var(--line); font-size: 0.9rem; }
+.eliminar-reporte span { flex: 1 1 220px; }
+.check-linea { display: flex; align-items: flex-start; gap: 10px; font-size: 0.9rem; cursor: pointer; }
+.check-linea input { margin-top: 3px; flex: none; }
+
+/* Mis ferias (y Ferias del superadmin) en laptops con el menú abierto: dos líneas por fila. Arriba nombre, estado y
+   fechas a todo el ancho; abajo cifras, interruptor y acciones (en una sola línea el nombre se cortaba y el estado se
+   montaba sobre las cifras). */
+@media (min-width: 901px) and (max-width: 1240px) {
+  .feria-fila { grid-template-columns: 64px auto auto minmax(0, 1fr); row-gap: 8px; column-gap: 18px; }
+  .feria-fila-mini { grid-row: 1 / span 2; align-self: center; }
+  .feria-fila-info { grid-column: 2 / -1; }
+  .feria-fila-cifras { grid-column: 2; grid-row: 2; }
+  .feria-fila-switch { grid-column: 3; grid-row: 2; }
+  .feria-fila-acciones { grid-column: 4; grid-row: 2; justify-self: end; }
+  .af-fila-admin .feria-fila-acciones { grid-column: 3 / -1; }
+}
+
+/* Directorio del visitante: una feria a la vez cuando está inscrito en varias. */
+.directorio-ferias { margin-bottom: 12px; flex-wrap: wrap; }
+.directorio-ahora { color: var(--moss); font-weight: 700; }
+
+/* Equipo: rol de cada persona y aviso de solo lectura. */
+.equipo-rol { width: auto; min-width: 190px; }
+.equipo-roles { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.equipo-rol-opcion { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); cursor: pointer; }
+.equipo-rol-opcion.is-elegido { border-color: var(--ink); background: var(--canvas); }
+.equipo-rol-opcion input { margin-top: 3px; }
+.equipo-rol-opcion > span { display: flex; flex-direction: column; gap: 2px; }
+.equipo-rol-opcion b { display: inline-flex; align-items: center; gap: 6px; }
+.aviso-lectura { margin-bottom: 16px; padding: 10px 14px; border-radius: var(--r); background: #eef4ff; border: 1px solid #c8d8f5; color: var(--ink); font-size: 0.9rem; }
+
+/* ---------- Guía de desplazamiento ---------- */
+/* Contenedores con su propio scroll: se difuminan por el lado donde hay más contenido (lo marca GuiaScroll). */
+.scroll-abajo { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 44px), transparent); }
+.scroll-arriba { -webkit-mask-image: linear-gradient(to top, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to top, #000 calc(100% - 28px), transparent); }
+.scroll-arriba.scroll-abajo { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 44px), transparent); }
+.scroll-derecha { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); }
+.scroll-izquierda { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent); }
+.scroll-izquierda.scroll-derecha { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 48px), transparent); }
+/* Los diálogos solo se difuminan abajo: arriba está su título. */
+.modal.scroll-arriba:not(.scroll-abajo) { -webkit-mask-image: none; mask-image: none; }
+.modal.scroll-arriba.scroll-abajo { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 44px), transparent); }
+
+/* Página: «Volver arriba». */
+.ir-scroll { position: fixed; z-index: 80; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; box-shadow: var(--shadow-lg); animation: ir-scroll-entra 0.25s ease-out; }
+.ir-scroll:hover { border-color: var(--frost); }
+.ir-scroll:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
+.ir-arriba { right: 20px; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); width: 44px; height: 44px; justify-content: center; border-radius: 50%; }
+@media (max-width: 860px) {
+  html.con-barra .ir-arriba { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+  .ir-arriba { right: 14px; }
+}
+@keyframes ir-scroll-entra { from { opacity: 0; translate: 0 8px; } }
+@media (prefers-reduced-motion: reduce) { .ir-scroll { animation: none; } }
+@media print { .ir-scroll { display: none !important; } }

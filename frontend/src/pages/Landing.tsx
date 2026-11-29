@@ -1,6 +1,7 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
+  ArrowDown,
   ArrowRight,
   BarChart3,
   CalendarPlus,
@@ -91,6 +92,25 @@ const PREGUNTAS = [
 
 const QR_ON = [0, 1, 2, 4, 6, 7, 8, 13, 14, 16, 20, 22, 24, 25, 28, 30, 34, 35, 36, 40, 42, 43, 44, 46, 48];
 
+/** «Mira cómo funciona ↓»: enlace discreto al pie del hero; se va al primer desplazamiento. */
+function PistaComoFunciona() {
+  const [visible, setVisible] = useState(true);
+  useEffect(() => {
+    const alDesplazar = () => setVisible(window.scrollY < 40);
+    alDesplazar();
+    window.addEventListener('scroll', alDesplazar, { passive: true });
+    return () => window.removeEventListener('scroll', alDesplazar);
+  }, []);
+  return (
+    <Link to="/#como-funciona" className={`lp-pista ${visible ? '' : 'is-oculta'}`} tabIndex={visible ? undefined : -1}
+      // Si la dirección ya era /#como-funciona, el cambio de hash no baja: se baja aquí también.
+      onClick={() => document.getElementById('como-funciona')?.scrollIntoView({ behavior: 'smooth' })}
+    >
+      Mira cómo funciona <ArrowDown size={15} aria-hidden="true" />
+    </Link>
+  );
+}
+
 export default function Landing() {
   const { hash } = useLocation();
   // /#planes (desde el menú o desde otras páginas): baja a la sección cuando ya está dibujada.
@@ -134,9 +154,11 @@ export default function Landing() {
               <Check size={16} /> Pago con tarjeta o transferencia
             </li>
           </ul>
+          {/* En pantallas anchas ya está en el menú; aquí solo se ve cuando el menú lo esconde. */}
           <p className="lp-visitante">
             ¿Vas a una feria? <Link to="/registro">Obtén tu tarjeta QR gratis</Link>
           </p>
+          <PistaComoFunciona />
         </div>
         <VistaProducto />
       </header>

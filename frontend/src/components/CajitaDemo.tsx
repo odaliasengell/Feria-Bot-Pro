@@ -65,7 +65,7 @@ export default function CajitaDemo({ opciones }: { opciones: Record<string, unkn
   }
 
   return (
-    <form className="cajita-demo" onSubmit={(e) => pagar(true, e)}>
+    <form data-sin-aviso className="cajita-demo" onSubmit={(e) => pagar(true, e)} noValidate>
       <div className="cajita-demo-marcas">
         <span className="muted small">Aceptamos</span>
         <MarcasAceptadas />

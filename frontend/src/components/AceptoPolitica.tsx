@@ -12,16 +12,20 @@ export default function AceptoPolitica({
   checked,
   onChange,
   porOrganizador = false,
+  error = null,
 }: {
   checked: boolean;
   onChange: (v: boolean) => void;
   porOrganizador?: boolean;
+  /** Mensaje en rojo debajo (como el resto de los campos), si falta marcarla. */
+  error?: string | null;
 }) {
   const { data } = useAsync(() => politicaApi.version(), []);
 
   return (
+    <>
     <label className="check-row">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} required />
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} aria-invalid={!!error} />
       <span>
         {porOrganizador && 'El visitante indica: '}
         Acepto la{' '}
@@ -36,5 +40,11 @@ export default function AceptoPolitica({
         {data?.version && <span className="check-version">Versión {data.version}</span>}
       </span>
     </label>
+    {error && (
+      <span className="field-error" role="alert">
+        {error}
+      </span>
+    )}
+    </>
   );
 }

@@ -185,7 +185,7 @@ export function ConFeria({ children }: { children: (feria: Feria) => ReactNode }
       <EmptyState icon={<CalendarDays />} title="Primero crea una feria">
         Las empresas, los visitantes y los leads se organizan por feria.
         <div>
-          <Link to="/organizador/ferias" className="btn btn-primary">Ir a Ferias</Link>
+          <Link to="/organizador/ferias?nueva=1" className="btn btn-primary">Crear feria</Link>
         </div>
       </EmptyState>
     );

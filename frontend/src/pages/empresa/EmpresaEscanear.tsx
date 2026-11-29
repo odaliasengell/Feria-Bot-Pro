@@ -81,12 +81,12 @@ export default function EmpresaEscanear() {
 
       <div className={`scan-layout ${estado.paso !== 'escaneando' ? 'is-result' : ''}`}>
         <div className="scan-col scan-estacion">
-          <QRScanner activo={estado.paso === 'escaneando'} onResult={procesar} />
-          <form className="manual" onSubmit={enviarManual}>
+          <form data-sin-aviso className="manual" onSubmit={enviarManual} noValidate>
             <Keyboard size={18} className="muted" />
-            <input className="input" value={manual} onChange={(e) => setManual(e.target.value)} placeholder="o escribe FB-XXXXXX" aria-label="Código de la tarjeta" />
+            <input className="input" value={manual} onChange={(e) => setManual(e.target.value)} placeholder="Escribe el código: FB-XXXXXX" aria-label="Código de la tarjeta" />
             <button className="btn btn-primary" disabled={!manual.trim()}>Buscar</button>
           </form>
+          <QRScanner activo={estado.paso === 'escaneando'} onResult={procesar} />
         </div>
 
         <div className="scan-col">
@@ -111,7 +111,7 @@ export default function EmpresaEscanear() {
                 <UserX />
               </div>
               <h3>No reconocimos ese código</h3>
-              <p className="muted">«{estado.texto}» no corresponde a un visitante registrado.</p>
+              <p className="muted">«{estado.texto}» no está inscrito en tu feria. Revisa que esté bien escrito.</p>
               <button className="btn btn-primary" onClick={otro}>
                 <RotateCcw size={16} /> Intentar de nuevo
               </button>

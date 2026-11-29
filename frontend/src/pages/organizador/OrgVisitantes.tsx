@@ -294,8 +294,8 @@ function NuevoVisitanteForm({ feria, onCreado }: { feria: Feria; onCreado: (v: V
   }
 
   return (
-    <form onSubmit={enviar} className="stack">
-      <FormVisitante value={form} onChange={setForm} error={v.error} tocar={v.tocar} />
+    <form onSubmit={enviar} className="stack" noValidate>
+      <FormVisitante value={form} onChange={setForm} error={v.error} tocar={v.tocar} enLaEntrada />
       <AceptoPolitica checked={acepta} onChange={setAcepta} porOrganizador />
       <p className="muted small">Si el correo ya tiene cuenta, se inscribe esa cuenta en «{feria.nombre}» con su mismo código.</p>
       {error && <Alert>{error}</Alert>}

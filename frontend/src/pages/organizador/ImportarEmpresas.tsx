@@ -61,7 +61,7 @@ export default function ImportarEmpresas({ feria, onImportadas }: { feria: Feria
         <li>Las filas con errores no se cargan; corrígelas y vuelve a subir solo esas filas.</li>
       </ol>
 
-      <form className="import-archivo" onSubmit={subir}>
+      <form data-sin-aviso className="import-archivo" onSubmit={subir} noValidate>
         <input
           ref={inputRef}
           type="file"

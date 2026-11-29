@@ -11,6 +11,7 @@ export default function CodigoCorreo({
   onVerificar,
   onReenviar,
   onCambiarCorreo,
+  textoCambiar = 'Usar otro correo',
   mensaje,
   children,
 }: {
@@ -20,7 +21,9 @@ export default function CodigoCorreo({
   textoBoton: string;
   onVerificar: (codigo: string) => Promise<void>;
   onReenviar: () => Promise<void>;
-  onCambiarCorreo: () => void;
+  /** Volver al paso anterior para escribir otro correo. Sin él (el correo no se puede cambiar) no hay botón. */
+  onCambiarCorreo?: () => void;
+  textoCambiar?: string;
   /** Campos extra debajo del código (por ejemplo, la nueva contraseña). */
   children?: ReactNode;
 }) {
@@ -63,7 +66,7 @@ export default function CodigoCorreo({
   }
 
   return (
-    <form className="auth-form" onSubmit={verificar}>
+    <form data-sin-aviso className="auth-form" onSubmit={verificar} noValidate>
       <Alert tone="blue">
         <MailCheck size={18} />{' '}
         {mensaje ?? (
@@ -80,9 +83,7 @@ export default function CodigoCorreo({
           onChange={(e) => setCodigo(e.target.value.replace(/\D/g, '').slice(0, 6))}
           inputMode="numeric"
           autoComplete="one-time-code"
-          pattern="\d{6}"
           placeholder="123456"
-          required
           autoFocus
         />
       </Field>
@@ -99,11 +100,16 @@ export default function CodigoCorreo({
           <button type="button" className="btn btn-ghost btn-sm" onClick={reenviar}>
             Reenviar código
           </button>
-        )}{' '}
-        ·{' '}
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onCambiarCorreo}>
-          Cambiar correo
-        </button>
+        )}
+        {onCambiarCorreo && (
+          <>
+            {' '}
+            ·{' '}
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onCambiarCorreo}>
+              {textoCambiar}
+            </button>
+          </>
+        )}
       </p>
     </form>
   );

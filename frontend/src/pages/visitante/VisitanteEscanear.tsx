@@ -16,21 +16,30 @@ export default function VisitanteEscanear() {
   const { data, error: errorCarga, recargar } = useAsync(() => Promise.all([empresasApi.listar(), inscripcionesApi.listar()]), []);
   const [empresas, inscripciones] = data ?? [[], []];
   // Los stands se escanean en la feria: solo las ferias en curso o próximas (no las que ya terminaron).
-  const activas = useMemo(() => inscripciones.filter((i) => i.feria && i.feria.estado !== 'finalizada'), [inscripciones]);
-  const variasFerias = activas.length > 1;
-  const nombreFeria = useMemo(() => new Map(activas.map((i) => [i.feriaId, i.feria?.nombre ?? ''])), [activas]);
+  // La que está en curso primero: es donde está escaneando.
+  const activas = useMemo(
+    () =>
+      inscripciones
+        .filter((i) => i.feria && i.feria.estado !== 'finalizada')
+        .sort((a, b) => Number(b.feria?.estado === 'en_curso') - Number(a.feria?.estado === 'en_curso')),
+    [inscripciones],
+  );
+  // Con varias ferias, el directorio muestra una a la vez (si no, se mezclan stands: dos «A-01» de ferias distintas).
+  const [elegida, setElegida] = useState<string | null>(null);
+  const feriaId = elegida && activas.some((i) => i.feriaId === elegida) ? elegida : activas[0]?.feriaId ?? null;
 
   const filtradas = useMemo(() => {
     const nq = normalizar(q);
     return empresas
-      .filter((e) => nombreFeria.has(e.feriaId))
-      .filter((e) => !nq || normalizar([e.nombre, e.rubro, e.stand, ...e.servicios].join(' ')).includes(nq));
-  }, [empresas, nombreFeria, q]);
+      .filter((e) => e.feriaId === feriaId)
+      .filter((e) => !nq || normalizar([e.nombre, e.rubro, e.stand, ...e.servicios].join(' ')).includes(nq))
+      .sort((a, b) => a.stand.localeCompare(b.stand, 'es', { numeric: true }));
+  }, [empresas, feriaId, q]);
 
   function onResult(texto: string) {
     const id = leerQrStand(texto);
     if (id) {
-      navigate(`/ficha/${id}`);
+      navigate(`/ficha/${id}?qr=1`);
     } else {
       setActivo(false);
       setError('Este QR no es de un stand de la feria.');
@@ -43,7 +52,7 @@ export default function VisitanteEscanear() {
       {errorCarga && !data && <ErrorCarga error={errorCarga} onReintentar={recargar} titulo="No pudimos cargar las empresas de tus ferias" />}
       <div className="scan-layout">
         <div className="scan-col scan-estacion">
-          <QRScanner activo={activo} onResult={onResult} />
+          <QRScanner activo={activo} onResult={onResult} sinCamara="Busca la empresa en el directorio para ver su ficha." />
           {error && (
             <Alert>
               {error}{' '}
@@ -60,6 +69,16 @@ export default function VisitanteEscanear() {
           )}
         </div>
         <Card title="Directorio de empresas" className="scan-col">
+          {activas.length > 1 && (
+            <div className="seg directorio-ferias" role="tablist" aria-label="Feria del directorio">
+              {activas.map((i) => (
+                <button key={i.feriaId} role="tab" aria-selected={i.feriaId === feriaId} className={i.feriaId === feriaId ? 'active' : ''} onClick={() => setElegida(i.feriaId)}>
+                  {i.feria?.nombre}
+                  {i.feria?.estado === 'en_curso' && <span className="directorio-ahora"> · ahora</span>}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="search mb">
             <Search size={17} />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar empresa, rubro o servicio" />
@@ -72,7 +91,6 @@ export default function VisitanteEscanear() {
                   <strong>{e.nombre}</strong>
                   <span className="muted small">
                     {e.rubro}
-                    {variasFerias && ` · ${nombreFeria.get(e.feriaId)}`}
                   </span>
                 </div>
                 <span className="stand-tag">

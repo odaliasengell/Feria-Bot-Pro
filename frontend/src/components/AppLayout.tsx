@@ -127,8 +127,16 @@ export default function AppLayout({ role }: { role: Role }) {
   useEffect(() => {
     if (role !== 'superadmin') return;
     adminApi.solicitudesPendientes().then(setPendientes).catch(() => {});
-    adminApi.mensajes(1, 1).then((m) => setSinLeer(m.sinLeer)).catch(() => {});
+    const contar = () => adminApi.mensajes(1, 1).then((m) => setSinLeer(m.sinLeer)).catch(() => {});
+    contar();
+    // Leer, archivar o borrar un mensaje en «Mensajes» actualiza el contador sin cambiar de página.
+    window.addEventListener('feriabot:mensajes', contar);
+    return () => window.removeEventListener('feriabot:mensajes', contar);
   }, [role, pathname]);
+  useEffect(() => {
+    document.documentElement.classList.add('con-barra');
+    return () => document.documentElement.classList.remove('con-barra');
+  }, []);
   /** Menú lateral reducido a íconos (se recuerda en este navegador): deja más ancho para las tablas. */
   const [plegado, setPlegado] = useState(() => {
     try {
@@ -254,6 +262,11 @@ export default function AppLayout({ role }: { role: Role }) {
 
       <main className="main">
         {role === 'organizador' && <AvisoPlan />}
+        {role === 'superadmin' && session?.soloLectura && (
+          <div className="aviso-lectura" role="status">
+            Tu usuario es de <b>solo lectura (soporte)</b>: puedes ver toda la información, pero no hacer cambios.
+          </div>
+        )}
         {/* En «Mis ferias» y «Mi cuenta» el selector sobra: ahí se crean y administran todas. */}
         {role === 'organizador' && !/^\/organizador\/(ferias|perfil|ayuda)/.test(pathname) && (
           <div className="ancla-tour" data-tour="feria">

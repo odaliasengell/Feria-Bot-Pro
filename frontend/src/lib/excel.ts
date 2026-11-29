@@ -206,4 +206,8 @@ export function descargarExcel(nombreArchivo: string, filas: Celda[][], opciones
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  // Constancia en Registros (LOPDP): quién exportó qué y cuántas filas. Si falla, la descarga ya se hizo igual.
+  void import('../services/api')
+    .then((m) => m.registrosApi.exportacion(nombre.replace(/\.xlsx$/, ''), Math.max(filas.length - 1, 0)))
+    .catch(() => undefined);
 }

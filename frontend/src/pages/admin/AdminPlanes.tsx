@@ -117,7 +117,7 @@ function EditorPlan({ plan, onGuardado }: { plan: PlanAdmin; onGuardado: () => v
   }
 
   return (
-    <form className={`plan-editor ${f.publico ? '' : 'is-oculto'}`} onSubmit={guardar}>
+    <form className={`plan-editor ${f.publico ? '' : 'is-oculto'}`} onSubmit={guardar} noValidate>
       <div className="plan-editor-cabecera">
         <span className={`badge tone-${PLAN_TONO[plan.id]}`}>{plan.id}</span>
         <span className="muted small">
@@ -207,7 +207,7 @@ function CuentaTransferencia() {
 
   return (
     <Card title="Datos para transferencia" className="cuenta-transferencia">
-      <form onSubmit={guardar} className="empresa-grid">
+      <form onSubmit={guardar} className="empresa-grid" noValidate>
         <p className="muted small span-3">
           <Landmark size={14} /> Los ve quien contrata un plan en la página principal. Al aprobar una solicitud confirmas que el dinero llegó a esta cuenta.
         </p>

@@ -90,7 +90,7 @@ export const GUIAS: Record<Role, Guia> = {
           {
             titulo: 'Carga las empresas participantes',
             donde: 'Empresas → Nueva empresa o Importar desde Excel',
-            texto: 'Con su correo y una contraseña, cada empresa recibe su acceso por correo. Para muchas, usa la plantilla de Excel.',
+            texto: 'Con su correo, cada empresa recibe un enlace para crear su propia contraseña (tú no la conoces). Para muchas, usa la plantilla de Excel.',
           },
           {
             titulo: 'Abre las inscripciones y difunde el registro',
@@ -156,7 +156,7 @@ export const GUIAS: Record<Role, Guia> = {
       },
       {
         p: 'Una empresa no recibió su acceso',
-        r: 'Que revise su carpeta de spam. Si el correo estaba mal, corrígelo en Empresas → Editar, ponle una contraseña nueva y compártele tú mismo el correo y la contraseña.',
+        r: 'Que revise su carpeta de spam. Si el correo estaba mal, corrígelo en Empresas → Editar y pulsa el ícono de enviar para mandarle un enlace nuevo (vence en 7 días). En la columna Ficha, «Sin activar» indica que aún no creó su contraseña.',
       },
       {
         p: '¿Cuántas ferias, empresas y visitantes puedo tener?',
@@ -448,7 +448,7 @@ export const GUIAS: Record<Role, Guia> = {
       },
       {
         p: '¿Quién más puede entrar a este panel?',
-        r: 'Las personas de Equipo. Agrégalas con su correo; entran por /ingresar?rol=superadmin.',
+        r: 'Las personas de Equipo. Al agregarlas eliges su rol: Administración (todo) o Soporte (ve todo, no cambia nada). Les llega un enlace para crear su contraseña y entran por /ingresar?rol=superadmin.',
       },
     ],
   },

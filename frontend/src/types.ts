@@ -88,6 +88,8 @@ export interface Empresa {
   logo?: string; // data URL o URL
   fotos: string[]; // 2–3 fotos
   creadoEn: string;
+  /** Ya creó su contraseña con el enlace de invitación (solo lo recibe quien administra la empresa). */
+  accesoActivo?: boolean;
 }
 
 export interface Visitante {
@@ -204,6 +206,8 @@ export interface Session {
   usuarioNombre?: string | null;
   /** Visitante: false si entró solo con el código de la tarjeta (puede verla, no editar ni borrar la cuenta). */
   verificado?: boolean;
+  /** Super Administrador con rol de soporte: ve todo, no puede cambiar nada. */
+  soloLectura?: boolean;
 }
 
 /** POST /empresas/importar: empresas creadas y filas del Excel que no se pudieron cargar. */
@@ -230,7 +234,7 @@ export type NuevaFeria = Pick<
   Feria,
   'nombre' | 'descripcion' | 'lugar' | 'rubro' | 'portada' | 'portadaAlt' | 'fechaInicio' | 'fechaFin' | 'inscripcionesAbiertas' | 'aforo'
 >;
-export type NuevaEmpresa = Omit<Empresa, 'id' | 'creadoEn'>;
+export type NuevaEmpresa = Omit<Empresa, 'id' | 'creadoEn' | 'accesoActivo'>;
 export type NuevoVisitante = Omit<Visitante, 'id' | 'codigo' | 'creadoEn'>;
 
 /** Textos legales estáticos servidos por el backend (GET /legal/:slug). */
@@ -364,7 +368,6 @@ export interface DatosOrganizador {
   sitioWeb: string;
   notas: string;
   email: string;
-  password?: string;
   plan: PlanId;
   planInicio: string;
   planFin: string;
@@ -398,10 +401,15 @@ export interface ResumenAdmin {
   visitantes: number;
 }
 
+export type RolEquipo = 'total' | 'lectura';
+
 export interface SuperAdminUsuario {
   id: string;
   nombre: string;
   email: string;
+  rol: RolEquipo;
+  /** Ya creó su contraseña con el enlace. */
+  accesoActivo: boolean;
   creadoEn: string;
 }
 
@@ -585,6 +593,8 @@ export interface MensajeContacto extends NuevoMensajeContacto {
   id: string;
   creadoEn: string;
   leidoEn?: string | null;
+  respondidoEn?: string | null;
+  archivadoEn?: string | null;
 }
 
 export interface PaginaMensajes extends Pagina<MensajeContacto> {

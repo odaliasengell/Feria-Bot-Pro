@@ -33,6 +33,7 @@ import type {
   Plan,
   PlanAdmin,
   ResumenAdmin,
+  RolEquipo,
   SuperAdminUsuario,
   DatosTransferencia,
   EstadoSolicitud,
@@ -183,7 +184,8 @@ export const authApi = {
   visitante: (codigo: string) => pedir<AuthRespuesta>('POST', '/auth/visitante', { codigo }),
   /** Envía un código de 6 dígitos al correo, para registrarse o para ingresar. */
   /** `empresaWeb` es el campo trampa del formulario: siempre vacío para una persona. */
-  enviarCodigo: (email: string, proposito: 'registro' | 'ingreso', empresaWeb = '') =>
+  /** `confirmar`: quien entró con el código de su tarjeta confirma su correo para editar su cuenta. */
+  enviarCodigo: (email: string, proposito: 'registro' | 'ingreso' | 'confirmar', empresaWeb = '') =>
     pedir<{ email: string; minutos: number }>('POST', '/auth/enviar-codigo', { email, proposito, empresaWeb }),
   /** Ingreso del visitante con su correo y el código recibido. */
   visitanteCorreo: (email: string, codigo: string) => pedir<AuthRespuesta>('POST', '/auth/visitante/correo', { email, codigo }),
@@ -205,6 +207,10 @@ export const authApi = {
   cambiarCorreo: (email: string, password: string) => pedir<AuthRespuesta>('POST', '/auth/cambiar-correo', { email, password }),
   /** Personal: correo de ingreso y sesiones abiertas en otros equipos. */
   cuenta: () => pedir<MiCuenta>('GET', '/auth/cuenta'),
+  /** Enlace de invitación de una empresa: a quién pertenece y crear la contraseña (deja la sesión iniciada). */
+  verInvitacion: (token: string) =>
+    pedir<{ rol: 'empresa' | 'organizador' | 'superadmin'; empresa: string; email: string; feria: string }>('GET', '/auth/invitacion', undefined, { token }),
+  activarInvitacion: (token: string, password: string) => pedir<AuthRespuesta>('POST', '/auth/invitacion', { token, password }),
   /** Personal: cierra la cuenta en los demás equipos (esta sesión sigue). */
   cerrarOtras: () => pedir<void>('POST', '/auth/cerrar-otras'),
 };
@@ -241,7 +247,9 @@ export const feriasApi = {
     pedir<AsistenciaRespuesta>('POST', `/ferias/${encodeURIComponent(feriaId)}/asistencia`, { codigo }),
 
   /** Borra también sus empresas, leads e inscripciones. Las cuentas de visitante se conservan. */
-  eliminar: (id: string) => pedir<void>('DELETE', `/ferias/${encodeURIComponent(id)}`),
+  /** `borrarVisitantes`: borra también las cuentas de quienes solo estaban inscritos en esta feria. */
+  eliminar: (id: string, borrarVisitantes = false) =>
+    pedir<{ visitantesBorrados: number }>('DELETE', `/ferias/${encodeURIComponent(id)}`, undefined, { borrarVisitantes: borrarVisitantes ? 'true' : undefined }),
 
   /** Carteles de la feria (un QR por medio de difusión) con cuántos inscritos trajo cada uno. */
   canales: (feriaId: string) => pedir<CanalRegistro[]>('GET', `/ferias/${encodeURIComponent(feriaId)}/canales`),
@@ -266,16 +274,18 @@ export const inscripcionesApi = {
 };
 
 /** `password` asigna o cambia la contraseña con la que la empresa entra a su panel. */
-type ConPassword<T> = T & { password?: string };
 
 export const empresasApi = {
   listar: (feriaId?: string) => pedir<Empresa[]>('GET', '/empresas', undefined, { feriaId }),
 
   obtener: (id: string) => oNull(pedir<Empresa>('GET', `/empresas/${encodeURIComponent(id)}`)),
 
-  crear: (data: ConPassword<NuevaEmpresa>) => pedir<Empresa>('POST', '/empresas', data),
+  crear: (data: NuevaEmpresa) => pedir<Empresa>('POST', '/empresas', data),
 
-  actualizar: (id: string, cambios: ConPassword<Partial<Omit<NuevaEmpresa, 'feriaId'>>>) =>
+  /** Envía a la empresa el enlace para crear su contraseña (vence en 7 días). */
+  invitar: (id: string) => pedir<void>('POST', `/empresas/${encodeURIComponent(id)}/invitacion`),
+
+  actualizar: (id: string, cambios: Partial<Omit<NuevaEmpresa, 'feriaId'>>) =>
     pedir<Empresa>('PATCH', `/empresas/${encodeURIComponent(id)}`, cambios),
 
   eliminar: (id: string) => pedir<void>('DELETE', `/empresas/${encodeURIComponent(id)}`),
@@ -326,7 +336,7 @@ export const visitantesApi = {
    * de privacidad y tratamiento de datos marcada (el backend responde 400 sin ella). Si el organizador usa un correo que ya tiene cuenta, se inscribe esa cuenta.
    */
   crear: (feriaId: string, data: NuevoVisitante, codigoVerificacion?: string, empresaWeb = '', canal?: string | null) =>
-    pedir<Visitante>('POST', '/visitantes', { ...data, feriaId, aceptaPolitica: true, codigoVerificacion, empresaWeb, canal: canal || undefined }),
+    pedir<Visitante & { acceso?: AuthRespuesta | null }>('POST', '/visitantes', { ...data, feriaId, aceptaPolitica: true, codigoVerificacion, empresaWeb, canal: canal || undefined }),
 
   eliminar: (id: string) => pedir<void>('DELETE', `/visitantes/${encodeURIComponent(id)}`),
 };
@@ -335,6 +345,12 @@ export const visitantesApi = {
 export type CambiosMiCuenta = Partial<Pick<Visitante, 'nombre' | 'telefono' | 'empresa' | 'ciudad'>>;
 
 /** «Mi cuenta» del visitante con sesión iniciada. */
+/** Constancias que guarda el backend (Registros del Super Administrador). */
+export const registrosApi = {
+  /** Exportación a Excel hecha en el navegador: qué y cuántas filas. */
+  exportacion: (que: string, filas: number) => pedir<void>('POST', '/registros/exportacion', { que: que.slice(0, 120), filas }),
+};
+
 export const miCuentaApi = {
   actualizar: (cambios: CambiosMiCuenta) => pedir<Visitante>('PATCH', '/visitantes/me', cambios),
 
@@ -428,21 +444,36 @@ export const adminApi = {
   organizadores: () => pedir<OrganizadorAdmin[]>('GET', '/admin/organizadores'),
   /** Crea la cuenta y le envía su acceso por correo. */
   crearOrganizador: (datos: DatosOrganizador) => pedir<OrganizadorAdmin>('POST', '/admin/organizadores', datos),
-  /** Ficha, plan, vigencia, suspender/reactivar (`activo`) o contraseña nueva. */
+  /** Ficha, plan, vigencia o suspender/reactivar (`activo`). La contraseña la crea el organizador con su enlace. */
   actualizarOrganizador: (id: string, cambios: Partial<DatosOrganizador>) =>
     pedir<OrganizadorAdmin>('PATCH', `/admin/organizadores/${encodeURIComponent(id)}`, cambios),
-  /** Solo si no tiene ferias (409 si las tiene: se suspende en su lugar). */
-  eliminarOrganizador: (id: string) => pedir<void>('DELETE', `/admin/organizadores/${encodeURIComponent(id)}`),
+  /** Envía al organizador el enlace para crear su contraseña (vence en 7 días). */
+  invitarOrganizador: (id: string) => pedir<void>('POST', `/admin/organizadores/${encodeURIComponent(id)}/invitacion`),
+  /** Sin ferias, directo. Con ferias: la cuenta debe estar suspendida y `confirmar` = su nombre. */
+  eliminarOrganizador: (id: string, confirmar = '', borrarVisitantes = true) =>
+    pedir<{ visitantesBorrados: number }>('DELETE', `/admin/organizadores/${encodeURIComponent(id)}`, undefined, {
+      confirmar: confirmar || undefined,
+      borrarVisitantes: borrarVisitantes ? 'true' : 'false',
+    }),
   usuarios: () => pedir<SuperAdminUsuario[]>('GET', '/admin/usuarios'),
-  crearUsuario: (datos: { nombre: string; email: string; password: string }) => pedir<SuperAdminUsuario>('POST', '/admin/usuarios', datos),
+  crearUsuario: (datos: { nombre: string; email: string; rol: RolEquipo }) => pedir<SuperAdminUsuario>('POST', '/admin/usuarios', datos),
+  cambiarRolUsuario: (id: string, rol: RolEquipo) => pedir<SuperAdminUsuario>('PATCH', `/admin/usuarios/${encodeURIComponent(id)}`, { rol }),
+  invitarUsuario: (id: string) => pedir<void>('POST', `/admin/usuarios/${encodeURIComponent(id)}/invitacion`),
   eliminarUsuario: (id: string) => pedir<void>('DELETE', `/admin/usuarios/${encodeURIComponent(id)}`),
   guardarTransferencia: (datos: DatosTransferencia) => pedir<DatosTransferencia>('PUT', '/admin/pago/transferencia', datos),
   solicitudes: (estado?: EstadoSolicitud) => pedir<SolicitudPlan[]>('GET', '/admin/solicitudes', undefined, { estado }),
   solicitudesPendientes: () => pedir<number>('GET', '/admin/solicitudes/pendientes'),
   /** Mensajes del formulario de Contacto (con cuántos faltan por leer). */
-  mensajes: (pagina = 1, porPagina = 25) =>
-    pedir<PaginaMensajes>('GET', '/admin/contacto/mensajes', undefined, { pagina: String(pagina), porPagina: String(porPagina) }),
-  marcarMensaje: (id: string, leido: boolean) => pedir<MensajeContacto>('PATCH', `/admin/contacto/mensajes/${encodeURIComponent(id)}`, { leido }),
+  mensajes: (pagina = 1, porPagina = 25, archivados = false) =>
+    pedir<PaginaMensajes>('GET', '/admin/contacto/mensajes', undefined, {
+      pagina: String(pagina),
+      porPagina: String(porPagina),
+      archivados: archivados ? 'true' : undefined,
+    }),
+  /** Leído, respondido o archivado (los que vengan). */
+  marcarMensaje: (id: string, cambios: { leido?: boolean; respondido?: boolean; archivado?: boolean }) =>
+    pedir<MensajeContacto>('PATCH', `/admin/contacto/mensajes/${encodeURIComponent(id)}`, cambios),
+  eliminarMensaje: (id: string) => pedir<void>('DELETE', `/admin/contacto/mensajes/${encodeURIComponent(id)}`),
   guardarContacto: (datos: DatosContacto) => pedir<DatosContacto>('PUT', '/admin/contacto/datos', datos),
   comprobante: (id: string) => pedir<{ comprobante: string | null }>('GET', `/admin/solicitudes/${encodeURIComponent(id)}/comprobante`),
   /** Pago confirmado: crea la cuenta del organizador y le envía su acceso. */

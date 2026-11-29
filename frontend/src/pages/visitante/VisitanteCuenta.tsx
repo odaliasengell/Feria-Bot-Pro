@@ -5,6 +5,7 @@ import type { Visitante } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { authApi, miCuentaApi, visitantesApi } from '../../services/api';
 import { useAsync } from '../../lib/useAsync';
+import { codigoVigente, olvidarCodigo, recordarCodigo } from '../../lib/codigoEnviado';
 import { Alert, Avatar, Card, Field, Loader, Modal, PageHeader } from '../../components/ui';
 import CodigoCorreo from '../../components/CodigoCorreo';
 import { mensajeError, useToast } from '../../context/ToastContext';
@@ -61,7 +62,7 @@ export default function VisitanteCuenta() {
 function ConfirmarCorreo({ email }: { email: string }) {
   const { login } = useAuth();
   const toast = useToast();
-  const [enviado, setEnviado] = useState(false);
+  const [enviado, setEnviado] = useState(() => codigoVigente('confirmar', email));
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -69,7 +70,8 @@ function ConfirmarCorreo({ email }: { email: string }) {
     setEnviando(true);
     setError(null);
     try {
-      await authApi.enviarCodigo(email, 'ingreso');
+      const r = await authApi.enviarCodigo(email, 'confirmar');
+      recordarCodigo('confirmar', email, r.minutos);
       setEnviado(true);
     } catch (err) {
       setError(mensajeError(err, 'No se pudo enviar el código.'));
@@ -90,10 +92,13 @@ function ConfirmarCorreo({ email }: { email: string }) {
           textoBoton="Confirmar"
           onVerificar={async (codigo) => {
             login(await authApi.visitanteCorreo(email, codigo));
+            olvidarCodigo('confirmar', email);
             toast.exito('Listo: ya puedes editar tu cuenta.');
           }}
-          onReenviar={() => authApi.enviarCodigo(email, 'ingreso').then(() => undefined)}
-          onCambiarCorreo={() => setEnviado(false)}
+          onReenviar={async () => {
+            const r = await authApi.enviarCodigo(email, 'confirmar');
+            recordarCodigo('confirmar', email, r.minutos);
+          }}
         />
       ) : (
         <>
@@ -154,7 +159,7 @@ function DatosPersonales({ visitante, onGuardado }: { visitante: Visitante; onGu
 
   return (
     <Card title="Datos personales" action={<UserRound size={18} className="muted" />}>
-      <form className="stack" onSubmit={guardar}>
+      <form className="stack" onSubmit={guardar} noValidate>
         <div className="form-grid">
           <Field label="Nombre completo" full error={v.error('nombre')}>
             <input className="input" value={form.nombre} onChange={set('nombre')} {...props('nombre')} maxLength={150} autoComplete="name" />
@@ -212,6 +217,7 @@ function CambioCorreo({ visitante, onCambiado }: { visitante: Visitante; onCambi
     setError(null);
     try {
       await miCuentaApi.enviarCodigoCorreo(nuevo);
+      recordarCodigo('cambio', nuevo, 10);
       setPaso('codigo');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo enviar el código');
@@ -262,7 +268,7 @@ function CambioCorreo({ visitante, onCambiado }: { visitante: Visitante; onCambi
       {paso !== 'ver' && (
         <div className="ajuste-form">
           {paso === 'correo' && (
-            <form className="stack" onSubmit={enviarCodigo}>
+            <form className="stack" onSubmit={enviarCodigo} noValidate>
               <Field label="Correo nuevo" hint="Te enviaremos un código de 6 dígitos para confirmar que es tuyo." error={v.error('email')}>
                 <input
                   className="input"
@@ -283,6 +289,11 @@ function CambioCorreo({ visitante, onCambiado }: { visitante: Visitante; onCambi
                 <button className="btn btn-primary" disabled={enviando}>
                   {enviando ? 'Enviando código…' : 'Enviar código'}
                 </button>
+                {codigoVigente('cambio', nuevo) && nuevo !== visitante.email && (
+                  <button type="button" className="btn btn-outline" onClick={() => setPaso('codigo')} disabled={enviando}>
+                    Ya tengo un código
+                  </button>
+                )}
                 <button type="button" className="btn btn-ghost" onClick={() => setPaso('ver')} disabled={enviando}>
                   Cancelar
                 </button>
@@ -295,7 +306,10 @@ function CambioCorreo({ visitante, onCambiado }: { visitante: Visitante; onCambi
               email={nuevo}
               textoBoton="Confirmar correo nuevo"
               onVerificar={confirmar}
-              onReenviar={() => miCuentaApi.enviarCodigoCorreo(nuevo)}
+              onReenviar={async () => {
+            await miCuentaApi.enviarCodigoCorreo(nuevo);
+            recordarCodigo('cambio', nuevo, 10);
+          }}
               onCambiarCorreo={() => {
                 setError(null);
                 setPaso('correo');
@@ -311,6 +325,7 @@ function CambioCorreo({ visitante, onCambiado }: { visitante: Visitante; onCambi
 function BorrarCuenta() {
   const { logout } = useAuth();
   const navigate = useNavigate();
+  const toast = useToast();
   const [abierto, setAbierto] = useState(false);
   const [confirmacion, setConfirmacion] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -330,6 +345,8 @@ function BorrarCuenta() {
       await miCuentaApi.borrar();
       logout();
       navigate('/', { replace: true });
+      window.scrollTo(0, 0);
+      toast.exito('Tu cuenta fue eliminada, junto con tu tarjeta y tu historial.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo borrar la cuenta');
       setBorrando(false);

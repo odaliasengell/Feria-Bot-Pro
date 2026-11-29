@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { CheckCircle2, Keyboard, RotateCcw, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Keyboard, RotateCcw, ShieldAlert } from 'lucide-react';
 import type { AsistenciaRespuesta, Feria } from '../../types';
 import { feriasApi } from '../../services/api';
-import { fechaHora, leerQrVisitante } from '../../lib/utils';
+import { fechaHora, haceCuanto, horaCorta, leerQrVisitante } from '../../lib/utils';
 import { Alert, Avatar, PageHeader } from '../../components/ui';
 import QRScanner from '../../components/QRScanner';
 import { ConFeria } from '../../components/FeriaSelector';
@@ -57,7 +57,7 @@ function AccesoFeria({ feria }: { feria: Feria }) {
 
   // Tras mostrar el resultado se vuelve a escanear solo, para que la fila avance sin tocar la pantalla.
   useEffect(() => {
-    if (estado.paso !== 'ok') return;
+    if (estado.paso !== 'ok' || estado.r.yaRegistrada) return;
     const t = setTimeout(() => setEstado({ paso: 'escaneando' }), SIGUIENTE_EN * 1000);
     return () => clearTimeout(t);
   }, [estado]);
@@ -92,21 +92,21 @@ function AccesoFeria({ feria }: { feria: Feria }) {
 
       <div className={`scan-layout ${estado.paso !== 'escaneando' ? 'is-result' : ''}`}>
         <div className="scan-col scan-estacion">
-          <QRScanner activo={estado.paso === 'escaneando'} onResult={registrar} />
-          <form className="manual" onSubmit={enviarManual}>
+          <form data-sin-aviso className="manual" onSubmit={enviarManual} noValidate>
             <Keyboard size={18} className="muted" />
             <input
               ref={manualRef}
               className="input"
               value={manual}
               onChange={(e) => setManual(e.target.value)}
-              placeholder="o escribe FB-XXXXXX"
+              placeholder="Escribe el código: FB-XXXXXX"
               aria-label="Código de la tarjeta"
             />
             <button className="btn btn-primary" disabled={!manual.trim() || estado.paso === 'registrando'}>
               Registrar
             </button>
           </form>
+          <QRScanner activo={estado.paso === 'escaneando'} onResult={registrar} />
         </div>
 
         <div className="scan-col">
@@ -120,9 +120,14 @@ function AccesoFeria({ feria }: { feria: Feria }) {
           {estado.paso === 'registrando' && <div className="card center muted">Registrando entrada…</div>}
 
           {estado.paso === 'ok' && (
-            <div className="card acceso-ok" role="status">
-              <CheckCircle2 size={44} />
-              <h2>{estado.r.yaRegistrada ? 'Ya había entrado' : 'Entrada registrada'}</h2>
+            <div className={`card ${estado.r.yaRegistrada ? 'acceso-repetida' : 'acceso-ok'}`} role={estado.r.yaRegistrada ? 'alert' : 'status'}>
+              {estado.r.yaRegistrada ? <AlertTriangle size={44} /> : <CheckCircle2 size={44} />}
+              <h2>{estado.r.yaRegistrada ? `Esta tarjeta ya entró a las ${horaCorta(estado.r.asistioEn)}` : 'Entrada registrada'}</h2>
+              {estado.r.yaRegistrada && (
+                <p className="acceso-repetida-aviso">
+                  Su primera entrada fue {haceCuanto(estado.r.asistioEn)}. Verifica que sea la misma persona antes de dejarla pasar.
+                </p>
+              )}
               <div className="acceso-persona">
                 <Avatar nombre={estado.r.visitante.nombre} size={44} />
                 <div>

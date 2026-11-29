@@ -20,7 +20,7 @@ export default function OrgResumen() {
       <EmptyState icon={<CalendarDays />} title="Bienvenido a FeriaBot Pro">
         Crea tu primera feria para cargar empresas y abrir el registro de visitantes.
         <div className="row-gap center-row">
-          <Link to="/organizador/ferias" className="btn btn-primary">Crear feria</Link>
+          <Link to="/organizador/ferias?nueva=1" className="btn btn-primary">Crear feria</Link>
         </div>
       </EmptyState>
     );
@@ -58,7 +58,21 @@ function ResumenFeria({ feria }: { feria: Feria }) {
           label="Inscritos"
           value={stats.totalInscritos}
           icon={<Users />}
-          hint={feria.abierta ? 'Inscripciones abiertas' : 'Inscripciones cerradas'}
+          hint={
+            feria.aforo !== null && stats.totalInscritos > feria.aforo ? (
+              <span className="texto-alerta">
+                Aforo superado: {stats.totalInscritos} de {feria.aforo}
+              </span>
+            ) : feria.aforo !== null && stats.totalInscritos >= feria.aforo ? (
+              <span className="texto-aviso">
+                Feria llena: {stats.totalInscritos} de {feria.aforo}
+              </span>
+            ) : feria.abierta ? (
+              feria.aforo !== null ? `Inscripciones abiertas · aforo ${feria.aforo}` : 'Inscripciones abiertas'
+            ) : (
+              'Inscripciones cerradas'
+            )
+          }
         />
         <StatCard
           label="Leads"

@@ -146,7 +146,7 @@ function FormVendedor({ empresaId, onCreado }: { empresaId: string; onCreado: (n
   }
 
   return (
-    <form className="stack" onSubmit={enviar}>
+    <form className="stack" onSubmit={enviar} noValidate>
       <Field label="Nombre" error={v.error('nombre')}>
         <input className="input" value={nombre} onChange={(e) => setNombre(e.target.value)} onBlur={v.tocar('nombre')} aria-invalid={!!v.error('nombre')} maxLength={150} autoFocus placeholder="Ej. Ana Torres" />
       </Field>

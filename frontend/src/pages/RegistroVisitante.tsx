@@ -10,6 +10,7 @@ import { normalizar, rangoFechas } from '../lib/utils';
 import { ordenarFerias } from '../lib/ferias';
 import { Alert, EmptyState, Loader, ErrorCarga } from '../components/ui';
 import CodigoCorreo from '../components/CodigoCorreo';
+import { codigoVigente, olvidarCodigo, recordarCodigo } from '../lib/codigoEnviado';
 import PortadaFeria from '../components/PortadaFeria';
 import AceptoPolitica from '../components/AceptoPolitica';
 import FormVisitante, { erroresVisitante, visitanteVacio } from './organizador/FormVisitante';
@@ -148,6 +149,7 @@ function FormularioRegistro({ feria, onCambiarFeria }: { feria: Feria; onCambiar
   const [form, setForm] = useState(visitanteVacio);
   const [trampa, setTrampa] = useState('');
   const [acepta, setAcepta] = useState(false);
+  const [errorAcepta, setErrorAcepta] = useState(false);
   const [paso, setPaso] = useState<'datos' | 'codigo'>('datos');
   const [error, setError] = useState<string | null>(null);
   const [yaTieneCuenta, setYaTieneCuenta] = useState(false);
@@ -163,7 +165,9 @@ function FormularioRegistro({ feria, onCambiarFeria }: { feria: Feria; onCambiar
 
   async function registrar(codigoVerificacion?: string) {
     const v = await visitantesApi.crear(feria.id, form, codigoVerificacion, trampa, canal);
-    login(await authApi.visitante(v.codigo));
+    // Con correo confirmado, el registro devuelve la sesión ya verificada; sin correo, entra con su código.
+    login(v.acceso ?? (await authApi.visitante(v.codigo)));
+    if (email) olvidarCodigo('registro', email);
     navigate(`/visitante?nuevo=1&feria=${encodeURIComponent(feria.id)}`);
   }
 
@@ -176,7 +180,7 @@ function FormularioRegistro({ feria, onCambiarFeria }: { feria: Feria; onCambiar
       return;
     }
     if (!acepta) {
-      setError('Debes aceptar la política de privacidad y tratamiento de datos.');
+      setErrorAcepta(true);
       return;
     }
     setEnviando(true);
@@ -184,7 +188,10 @@ function FormularioRegistro({ feria, onCambiarFeria }: { feria: Feria; onCambiar
     setYaTieneCuenta(false);
     try {
       if (email) {
-        await authApi.enviarCodigo(email, 'registro', trampa);
+        if (!codigoVigente('registro', email)) {
+          const r = await authApi.enviarCodigo(email, 'registro', trampa);
+          recordarCodigo('registro', email, r.minutos);
+        }
         setPaso('codigo');
       } else {
         await registrar();
@@ -237,7 +244,7 @@ function FormularioRegistro({ feria, onCambiarFeria }: { feria: Feria; onCambiar
     <>
       {resumen}
       <p className="muted">Completa tus datos para recibir tu tarjeta con QR personal.</p>
-      <form className="auth-form" onSubmit={enviar}>
+      <form className="auth-form" onSubmit={enviar} noValidate>
         <FormVisitante value={form} onChange={setForm} error={v.error} tocar={v.tocar} />
         {/* Campo trampa: invisible para las personas; los bots que llenan todo quedan bloqueados en el backend. */}
         <div className="campo-trampa" aria-hidden="true">
@@ -246,7 +253,14 @@ function FormularioRegistro({ feria, onCambiarFeria }: { feria: Feria; onCambiar
             <input type="text" name="empresa_web" tabIndex={-1} autoComplete="off" value={trampa} onChange={(e) => setTrampa(e.target.value)} />
           </label>
         </div>
-        <AceptoPolitica checked={acepta} onChange={setAcepta} />
+        <AceptoPolitica
+          checked={acepta}
+          onChange={(c) => {
+            setAcepta(c);
+            if (c) setErrorAcepta(false);
+          }}
+          error={errorAcepta ? 'Debes aceptar la política de privacidad y tratamiento de datos.' : null}
+        />
         {error && (
           <Alert tone="orange">
             {error}
@@ -272,10 +286,17 @@ function FormularioRegistro({ feria, onCambiarFeria }: { feria: Feria; onCambiar
       <p className="muted">Confirma tu correo para recibir tu tarjeta.</p>
       <CodigoCorreo
         email={email}
+        mensaje={
+          <>
+            Te enviamos un código de 6 dígitos a <b>{email}</b>. Si ya tenías una cuenta con ese correo, en lugar del código te
+            llega un aviso para ingresar.
+          </>
+        }
         textoBoton="Obtener mi tarjeta QR"
         onVerificar={registrar}
         onReenviar={async () => {
-          await authApi.enviarCodigo(email, 'registro', trampa);
+          const r = await authApi.enviarCodigo(email, 'registro', trampa);
+          recordarCodigo('registro', email, r.minutos);
         }}
         onCambiarCorreo={() => {
           setError(null);

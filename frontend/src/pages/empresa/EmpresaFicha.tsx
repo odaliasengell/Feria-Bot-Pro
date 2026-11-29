@@ -123,7 +123,7 @@ export default function EmpresaFicha() {
       />
 
       <div className="ficha-edit">
-        <form className="stack" onSubmit={guardar}>
+        <form className="stack" onSubmit={guardar} noValidate>
           <Card title="Identidad">
             <div className="logo-row">
               <button type="button" className="logo-drop" onClick={() => logoRef.current?.click()}>

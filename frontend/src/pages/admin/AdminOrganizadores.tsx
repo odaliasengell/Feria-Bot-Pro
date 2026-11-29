@@ -10,6 +10,7 @@ import {
   Play,
   Plus,
   Search,
+  Send,
   Trash2,
 } from 'lucide-react';
 import type { DatosOrganizador, EstadoCuenta, OrganizadorAdmin, Plan, PlanId } from '../../types';
@@ -20,11 +21,10 @@ import { useConfirmar } from '../../context/ConfirmarContext';
 import { ESTADO_CUENTA, ORDEN_ESTADOS, PLAN_TONO, cifra, diasHasta, dinero, textoVencimiento } from '../../lib/planes';
 import { ESTADO_FERIA } from '../../lib/ferias';
 import { hoyISO, normalizar, rangoFechas } from '../../lib/utils';
-import { errorEmail, errorNombre, errorPassword, errorRuc, errorTelefono, errorUrl, limpiarRuc } from '../../lib/validacion';
+import { errorEmail, errorNombre, errorRuc, errorTelefono, errorUrl, limpiarRuc } from '../../lib/validacion';
 import { useValidacion } from '../../lib/useValidacion';
 import { Alert, Avatar, EmptyState, Field, Loader, Modal, PageHeader } from '../../components/ui';
 import PanelLateral, { DatoPanel } from '../../components/PanelLateral';
-import PasswordInput from '../../components/PasswordInput';
 import UsoBarra from '../../components/UsoBarra';
 import Paginacion from '../../components/Paginacion';
 import { paginaDe, usePaginado } from '../../lib/usePaginado';
@@ -46,7 +46,6 @@ const VACIO: DatosOrganizador = {
   sitioWeb: '',
   notas: '',
   email: '',
-  password: '',
   plan: 'basico',
   planInicio: hoyISO(),
   planFin: sumarMeses(hoyISO(), 12),
@@ -138,7 +137,21 @@ export default function AdminOrganizadores() {
     }
   }
 
+  async function invitar(o: OrganizadorAdmin) {
+    try {
+      await adminApi.invitarOrganizador(o.id);
+      toast.exito(`Le enviamos a ${o.email} un enlace para crear su contraseña (vence en 7 días).`);
+    } catch (err) {
+      toast.error(mensajeError(err, 'No se pudo enviar el enlace.'));
+    }
+  }
+
+  const [eliminando, setEliminando] = useState<OrganizadorAdmin | null>(null);
   async function eliminar(o: OrganizadorAdmin) {
+    if (o.uso.feriasTotal > 0) {
+      setEliminando(o);
+      return;
+    }
     const ok = await confirmar({
       titulo: 'Eliminar organizador',
       mensaje: (
@@ -155,6 +168,7 @@ export default function AdminOrganizadores() {
     if (!ok) return;
     try {
       await adminApi.eliminarOrganizador(o.id);
+      setViendo(null);
       toast.exito(`${o.nombre} eliminado.`);
       recargar();
     } catch (err) {
@@ -290,13 +304,28 @@ export default function AdminOrganizadores() {
           onEditar={() => setEditando(organizadores.find((x) => x.id === viendo.id) ?? viendo)}
           onActivo={() => cambiarActivo(organizadores.find((x) => x.id === viendo.id) ?? viendo)}
           onRenovar={() => renovar(organizadores.find((x) => x.id === viendo.id) ?? viendo)}
-          onEliminar={() => {
-            const o = viendo;
-            setViendo(null);
-            eliminar(o);
-          }}
+          onEliminar={() => eliminar(organizadores.find((x) => x.id === viendo.id) ?? viendo)}
+          onInvitar={() => invitar(organizadores.find((x) => x.id === viendo.id) ?? viendo)}
         />
       )}
+
+      <Modal open={eliminando !== null} onClose={() => setEliminando(null)} title="Eliminar organizador">
+        {eliminando && (
+          <EliminarOrganizador
+            o={eliminando}
+            onCancelar={() => setEliminando(null)}
+            onEliminado={(borrados) => {
+              const nombre = eliminando.nombre;
+              setEliminando(null);
+              setViendo(null);
+              toast.exito(
+                `${nombre} eliminado con sus ferias${borrados ? ` y ${borrados} ${borrados === 1 ? 'cuenta de visitante' : 'cuentas de visitantes'} sin otras ferias` : ''}.`,
+              );
+              recargar();
+            }}
+          />
+        )}
+      </Modal>
 
       <Modal open={editando !== null} onClose={cerrarModal} title={editando === 'nuevo' ? 'Nuevo organizador' : 'Editar organizador'} className="modal-empresa">
         {editando !== null && planes.length > 0 && (
@@ -305,13 +334,80 @@ export default function AdminOrganizadores() {
             inicial={editando === 'nuevo' ? null : editando}
             onGuardado={(o, nuevo) => {
               cerrarModal();
-              toast.exito(nuevo ? `${o.nombre} creado. Le enviamos su acceso por correo.` : 'Cambios guardados.');
+              toast.exito(nuevo ? `${o.nombre} creado. Le enviamos a ${o.email} un enlace para crear su contraseña.` : 'Cambios guardados.');
               recargar();
             }}
           />
         )}
       </Modal>
     </>
+  );
+}
+
+/**
+ * Eliminar un organizador con ferias: borra todo lo suyo, así que la cuenta tiene que estar suspendida antes y hay que
+ * escribir su nombre. Si está activa, se explica (antes el botón simplemente no aparecía).
+ */
+function EliminarOrganizador({ o, onCancelar, onEliminado }: { o: OrganizadorAdmin; onCancelar: () => void; onEliminado: (borrados: number) => void }) {
+  const [escrito, setEscrito] = useState('');
+  const [borrarVisitantes, setBorrarVisitantes] = useState(true);
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const normal = (t: string) => t.trim().toLowerCase().replace(/\s+/g, ' ');
+
+  if (o.activo)
+    return (
+      <div className="stack">
+        <p>
+          <b>{o.nombre}</b> tiene {o.uso.feriasTotal} {o.uso.feriasTotal === 1 ? 'feria' : 'ferias'}. Eliminar la cuenta borra también sus ferias,
+          empresas, leads e inscripciones.
+        </p>
+        <Alert tone="blue">Para evitar borrados por error, primero suspende la cuenta. Después podrás eliminarla desde aquí.</Alert>
+        <div className="row-gap">
+          <button type="button" className="btn btn-primary" onClick={onCancelar}>
+            Entendido
+          </button>
+        </div>
+      </div>
+    );
+
+  async function eliminar() {
+    setEnviando(true);
+    setError(null);
+    try {
+      const r = await adminApi.eliminarOrganizador(o.id, escrito, borrarVisitantes);
+      onEliminado(r?.visitantesBorrados ?? 0);
+    } catch (err) {
+      setError(mensajeError(err, 'No se pudo eliminar.'));
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <div className="stack">
+      <p>
+        Vas a eliminar la cuenta de <b>{o.nombre}</b> con sus {o.uso.feriasTotal} {o.uso.feriasTotal === 1 ? 'feria' : 'ferias'}: sus
+        empresas, leads e inscripciones. <b>No se puede deshacer</b> y queda en Registros.
+      </p>
+      <label className="check-linea">
+        <input type="checkbox" checked={borrarVisitantes} onChange={(e) => setBorrarVisitantes(e.target.checked)} />
+        <span>
+          Borrar también las cuentas de los visitantes que <b>solo</b> estaban inscritos en sus ferias.
+        </span>
+      </label>
+      <Field label={`Para confirmar, escribe el nombre: ${o.nombre}`}>
+        <input className="input" value={escrito} onChange={(e) => setEscrito(e.target.value)} autoComplete="off" autoFocus />
+      </Field>
+      {error && <Alert>{error}</Alert>}
+      <div className="row-gap">
+        <button type="button" className="btn btn-danger" onClick={eliminar} disabled={normal(escrito) !== normal(o.nombre) || enviando}>
+          <Trash2 size={16} /> {enviando ? 'Eliminando…' : 'Eliminar todo'}
+        </button>
+        <button type="button" className="btn btn-ghost" onClick={onCancelar} disabled={enviando}>
+          Cancelar
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -324,6 +420,7 @@ function PanelOrganizador({
   onActivo,
   onRenovar,
   onEliminar,
+  onInvitar,
 }: {
   o: OrganizadorAdmin;
   plan?: Plan;
@@ -332,6 +429,7 @@ function PanelOrganizador({
   onActivo: () => void;
   onRenovar: () => void;
   onEliminar: () => void;
+  onInvitar: () => void;
 }) {
   const est = ESTADO_CUENTA[o.estado];
   const vigentes = o.uso.ferias.filter((f) => f.estado !== 'finalizada');
@@ -359,11 +457,12 @@ function PanelOrganizador({
           <button className="btn btn-outline" onClick={onActivo}>
             {o.activo ? <Pause size={15} /> : <Play size={15} />} {o.activo ? 'Suspender' : 'Reactivar'}
           </button>
-          {o.uso.feriasTotal === 0 && (
-            <button className="icon-btn danger" onClick={onEliminar} title="Eliminar" aria-label={`Eliminar a ${o.nombre}`}>
-              <Trash2 size={16} />
-            </button>
-          )}
+          <button className="btn btn-outline" onClick={onInvitar} title="Enviarle un enlace para crear una contraseña">
+            <Send size={15} /> Enviar enlace de acceso
+          </button>
+          <button className="icon-btn danger" onClick={onEliminar} title="Eliminar" aria-label={`Eliminar a ${o.nombre}`}>
+            <Trash2 size={16} />
+          </button>
         </div>
       }
     >
@@ -433,7 +532,6 @@ function FormOrganizador({
           sitioWeb: inicial.sitioWeb ?? '',
           notas: inicial.notas,
           email: inicial.email,
-          password: '',
           plan: inicial.plan,
           planInicio: inicial.planInicio ?? hoyISO(),
           planFin: inicial.planFin ?? sumarMeses(hoyISO(), 12),
@@ -451,7 +549,6 @@ function FormOrganizador({
     telefono: errorTelefono(f.telefono, false),
     sitioWeb: errorUrl(f.sitioWeb),
     email: errorEmail(f.email),
-    password: errorPassword(f.password ?? '', nuevo),
     planInicio: f.planInicio ? null : 'Elige la fecha de inicio.',
     planFin: !f.planFin ? 'Elige la fecha de fin.' : f.planFin < f.planInicio ? 'Debe ser posterior al inicio.' : null,
   });
@@ -467,7 +564,6 @@ function FormOrganizador({
     setEnviando(true);
     setError(null);
     const datos: DatosOrganizador = { ...f, ruc: limpiarRuc(f.ruc), email: f.email.trim(), nombre: f.nombre.trim() };
-    if (!datos.password) delete datos.password;
     try {
       const o = nuevo ? await adminApi.crearOrganizador(datos) : await adminApi.actualizarOrganizador(inicial.id, datos);
       onGuardado(o, nuevo);
@@ -478,7 +574,7 @@ function FormOrganizador({
   }
 
   return (
-    <form onSubmit={enviar} className="empresa-form org-form">
+    <form onSubmit={enviar} className="empresa-form org-form" noValidate>
       <aside className="empresa-form-feria org-form-plan" aria-label="Plan">
         <span className="empresa-form-etiqueta">Plan</span>
         <div className="plan-opciones" role="radiogroup" aria-label="Plan">
@@ -577,21 +673,14 @@ function FormOrganizador({
 
           <h3 className="empresa-grid-titulo con-linea">
             Acceso al panel
-            <span className="muted small">{nuevo ? 'Le enviamos estos datos por correo.' : 'Deja la contraseña vacía para no cambiarla.'}</span>
+            <span className="muted small">
+              {nuevo
+                ? 'A este correo le llega la bienvenida con un enlace para que cree su propia contraseña. Nadie más la conoce.'
+                : 'Si olvidó su contraseña o no le llegó el enlace, usa «Enviar enlace de acceso» en su ficha.'}
+            </span>
           </h3>
-          <Field label="Correo" error={v.error('email')}>
+          <Field label="Correo" className="span-2" error={v.error('email')}>
             <input className="input" type="email" inputMode="email" value={f.email} onChange={set('email')} {...props('email')} maxLength={150} />
-          </Field>
-          <Field label={nuevo ? 'Contraseña' : 'Nueva contraseña'} opcional={!nuevo} className="span-2" error={v.error('password')}>
-            <PasswordInput
-              value={f.password ?? ''}
-              onChange={(p) => setF({ ...f, password: p })}
-              onBlur={v.tocar('password')}
-              invalid={!!v.error('password')}
-              autoComplete="new-password"
-              mostrarFuerza
-              visibleInicial
-            />
           </Field>
         </div>
 

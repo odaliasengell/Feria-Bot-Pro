@@ -5,11 +5,14 @@ import { useAuth } from './context/AuthContext';
 import { FeriaProvider } from './context/FeriaContext';
 import { Loader } from './components/ui';
 import AvisoCookies from './components/AvisoCookies';
+import GuiaScroll from './components/GuiaScroll';
+import AvisoAbandonar from './components/AvisoAbandonar';
 import AppLayout from './components/AppLayout';
 import Landing from './pages/Landing';
 const Ingresar = lazy(() => import('./pages/Ingresar'));
 const RegistroVisitante = lazy(() => import('./pages/RegistroVisitante'));
 const RecuperarPassword = lazy(() => import('./pages/RecuperarPassword'));
+const ActivarCuenta = lazy(() => import('./pages/ActivarCuenta'));
 const FichaPublica = lazy(() => import('./pages/FichaPublica'));
 const Legal = lazy(() => import('./pages/Legal'));
 const NoEncontrada = lazy(() => import('./pages/NoEncontrada'));
@@ -63,6 +66,7 @@ export default function App() {
       <Route path="/registro" element={<RegistroVisitante />} />
       <Route path="/registro/:feriaId" element={<RegistroVisitante />} />
       <Route path="/recuperar" element={<RecuperarPassword />} />
+      <Route path="/activar" element={<ActivarCuenta />} />
       <Route path="/ficha/:id" element={<FichaPublica />} />
       <Route path="/ferias" element={<Ferias />} />
       <Route path="/ferias/:id" element={<FeriaDetalle />} />
@@ -132,6 +136,8 @@ export default function App() {
     </Routes>
     </Suspense>
     <AvisoCookies />
+    <GuiaScroll />
+    <AvisoAbandonar />
     </>
   );
 }

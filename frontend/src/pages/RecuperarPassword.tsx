@@ -84,7 +84,7 @@ export default function RecuperarPassword() {
         </p>
 
         {paso === 'correo' ? (
-          <form className="auth-form" onSubmit={pedirCodigo}>
+          <form data-sin-aviso className="auth-form" onSubmit={pedirCodigo} noValidate>
             <Field label="Correo de tu cuenta" error={vCorreo.error('email')}>
               <input
                 className="input"

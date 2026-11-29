@@ -28,6 +28,8 @@ const ACCIONES: [string, string][] = [
   ['solicitud', 'Solicitudes'],
   ['plan', 'Planes'],
   ['equipo', 'Equipo'],
+  ['datos.exportar', 'Exportaciones a Excel'],
+  ['visitante.borrar_cuenta', 'Cuentas borradas por el visitante (LOPDP)'],
 ];
 
 /** Nombre legible de cada tipo de acción (el código interno queda en el título, al pasar el mouse). */
@@ -40,6 +42,14 @@ const ETIQUETAS: Record<string, { texto: string; tono: string }> = {
   'auth.correo': { texto: 'Correo', tono: 'blue' },
   'auth.recuperar': { texto: 'Recuperación', tono: 'blue' },
   'datos.ver': { texto: 'Ficha abierta', tono: 'gray' },
+  'datos.exportar': { texto: 'Exportación', tono: 'orange' },
+  'visitante.borrar_cuenta': { texto: 'Cuenta borrada', tono: 'red' },
+  'feria.eliminar': { texto: 'Feria eliminada', tono: 'red' },
+  'organizador.suspender': { texto: 'Suspensión', tono: 'orange' },
+  'organizador.reactivar': { texto: 'Reactivación', tono: 'teal' },
+  'organizador.eliminar': { texto: 'Organizador eliminado', tono: 'red' },
+  'organizador.invitacion': { texto: 'Enlace de acceso', tono: 'blue' },
+  'equipo.rol': { texto: 'Cambio de rol', tono: 'blue' },
 };
 const AREAS: Record<string, string> = {
   feria: 'Feria',

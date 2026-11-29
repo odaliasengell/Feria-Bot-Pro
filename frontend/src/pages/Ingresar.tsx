@@ -140,6 +140,12 @@ export default function Ingresar() {
         {rol === 'visitante' && correoPendiente ? (
           <CodigoCorreo
             email={correoPendiente}
+            mensaje={
+              <>
+                Si <b>{correoPendiente}</b> tiene una cuenta, le enviamos un código de 6 dígitos (si no, le llega un aviso para
+                inscribirse).
+              </>
+            }
             textoBoton="Entrar"
             onVerificar={async (c) => {
               login(await authApi.visitanteCorreo(correoPendiente, c));
@@ -151,7 +157,7 @@ export default function Ingresar() {
             onCambiarCorreo={() => setCorreoPendiente(null)}
           />
         ) : (
-        <form className="auth-form" onSubmit={entrar}>
+        <form data-sin-aviso className="auth-form" onSubmit={entrar} noValidate>
           {rol === 'visitante' && (
             <>
               <Field

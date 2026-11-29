@@ -69,3 +69,8 @@ export function useConfirmar(): Confirmar {
   if (!ctx) throw new Error('useConfirmar debe usarse dentro de <ConfirmarProvider>');
   return ctx;
 }
+
+/** Igual que `useConfirmar`, pero sin fallar fuera del proveedor (componentes base como `Modal`). */
+export function useConfirmarOpcional(): Confirmar | null {
+  return useContext(ConfirmarContext);
+}

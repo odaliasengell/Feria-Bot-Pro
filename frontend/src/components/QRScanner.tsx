@@ -6,9 +6,11 @@ interface Props {
   /** Se llama una vez por cada lectura; el escáner se detiene hasta que `activo` vuelva a true. */
   onResult: (texto: string) => void;
   activo: boolean;
+  /** Qué hacer si no hay cámara (por defecto: escribir el código en el campo de arriba). */
+  sinCamara?: string;
 }
 
-export default function QRScanner({ onResult, activo }: Props) {
+export default function QRScanner({ onResult, activo, sinCamara = 'Escribe el código de la tarjeta en el campo de arriba.' }: Props) {
   const elId = 'qr-' + useId().replace(/:/g, '');
   const cb = useRef(onResult);
   cb.current = onResult;
@@ -79,7 +81,7 @@ export default function QRScanner({ onResult, activo }: Props) {
         <div className="scanner-placeholder">
           {error ? <CameraOff size={28} /> : <ScanLine size={36} />}
           <p>{error ?? 'Escáner en pausa'}</p>
-          {error && <small>Escribe el código de la tarjeta aquí abajo.</small>}
+          {error && <small>{sinCamara}</small>}
         </div>
       )}
     </div>

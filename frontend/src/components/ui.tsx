@@ -1,4 +1,5 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { useCerrarConAviso } from '../lib/useCerrarConAviso';
 import { AlertCircle, X } from 'lucide-react';
 import type { Calificacion } from '../types';
 import { CALIFICACIONES, colorDe, iniciales, type Tone } from '../lib/utils';
@@ -139,24 +140,32 @@ export function Modal({
   wide?: boolean;
   className?: string;
 }) {
+  const fondo = useRef<HTMLDivElement>(null);
+  // Si hay datos escritos sin guardar dentro, cerrar (clic afuera, Esc, la X) pregunta antes.
+  const cerrar = useCerrarConAviso(fondo, onClose);
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    // Esc cierra solo el diálogo de más arriba (p. ej. la confirmación abierta desde otro diálogo).
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const fondos = document.querySelectorAll('.modal-backdrop');
+      if (fondos[fondos.length - 1] === fondo.current) cerrar();
+    };
     window.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
     return () => {
       window.removeEventListener('keydown', onKey);
       document.body.style.overflow = '';
     };
-  }, [open, onClose]);
+  }, [open, cerrar]);
 
   if (!open) return null;
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    <div className="modal-backdrop" ref={fondo} onMouseDown={cerrar}>
       <div className={`modal ${wide ? 'modal-wide' : ''} ${className}`} role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h2>{title}</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Cerrar">
+          <button className="icon-btn" onClick={cerrar} aria-label="Cerrar">
             <X size={18} />
           </button>
         </div>

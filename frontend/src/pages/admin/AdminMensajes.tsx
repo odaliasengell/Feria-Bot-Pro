@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Mail, MailOpen, MessageCircle, Phone } from 'lucide-react';
+import { Archive, ArchiveRestore, CheckCheck, Mail, MailOpen, MessageCircle, Phone, Trash2 } from 'lucide-react';
 import type { DatosContacto } from '../../types';
 import { adminApi, contactoApi } from '../../services/api';
 import { useAsync } from '../../lib/useAsync';
@@ -9,6 +9,10 @@ import { fechaHora } from '../../lib/utils';
 import { Alert, Card, EmptyState, Field, Loader, PageHeader } from '../../components/ui';
 import Paginacion from '../../components/Paginacion';
 import { mensajeError, useToast } from '../../context/ToastContext';
+import { useConfirmar } from '../../context/ConfirmarContext';
+
+/** Avisa al menú lateral que cambió la cantidad de mensajes sin leer. */
+export const EVENTO_MENSAJES = 'feriabot:mensajes';
 import { errorEmail, errorTelefono } from '../../lib/validacion';
 import { useValidacion } from '../../lib/useValidacion';
 
@@ -28,29 +32,64 @@ export default function AdminMensajes() {
 }
 
 function Bandeja() {
-  const { pagina, porPagina, setPagina, setPorPagina } = usePaginado([]);
-  const { data, cargando, error, recargar } = useAsync(() => adminApi.mensajes(pagina, porPagina), [pagina, porPagina]);
+  const [archivados, setArchivados] = useState(false);
+  const { pagina, porPagina, setPagina, setPorPagina } = usePaginado([archivados]);
+  const { data, cargando, error, recargar } = useAsync(() => adminApi.mensajes(pagina, porPagina, archivados), [pagina, porPagina, archivados]);
   const [abierto, setAbierto] = useState<string | null>(null);
   const toast = useToast();
+  const confirmar = useConfirmar();
 
-  async function marcar(id: string, leido: boolean) {
+  async function marcar(id: string, cambios: { leido?: boolean; respondido?: boolean; archivado?: boolean }, aviso?: string) {
     try {
-      await adminApi.marcarMensaje(id, leido);
+      await adminApi.marcarMensaje(id, cambios);
       recargar();
+      window.dispatchEvent(new Event(EVENTO_MENSAJES));
+      if (aviso) toast.exito(aviso);
     } catch (err) {
       toast.error(mensajeError(err, 'No se pudo actualizar el mensaje.'));
     }
   }
 
+  async function eliminar(id: string, nombre: string) {
+    const ok = await confirmar({
+      titulo: 'Eliminar mensaje',
+      mensaje: <p>¿Eliminar el mensaje de <b>{nombre}</b>? No se puede deshacer.</p>,
+      confirmar: 'Eliminar',
+      peligro: true,
+    });
+    if (!ok) return;
+    try {
+      await adminApi.eliminarMensaje(id);
+      setAbierto(null);
+      recargar();
+      window.dispatchEvent(new Event(EVENTO_MENSAJES));
+      toast.exito('Mensaje eliminado.');
+    } catch (err) {
+      toast.error(mensajeError(err, 'No se pudo eliminar el mensaje.'));
+    }
+  }
+
   return (
-    <Card title={`Bandeja${data?.sinLeer ? ` · ${data.sinLeer} sin leer` : ''}`}>
+    <Card
+      title={archivados ? 'Archivados' : `Bandeja${data?.sinLeer ? ` · ${data.sinLeer} sin leer` : ''}`}
+      action={
+        <div className="seg" role="tablist" aria-label="Mensajes">
+          <button role="tab" aria-selected={!archivados} className={!archivados ? 'active' : ''} onClick={() => setArchivados(false)}>
+            Bandeja
+          </button>
+          <button role="tab" aria-selected={archivados} className={archivados ? 'active' : ''} onClick={() => setArchivados(true)}>
+            Archivados
+          </button>
+        </div>
+      }
+    >
       {cargando && !data ? (
         <Loader />
       ) : error && !data ? (
         <Alert>{error}</Alert>
       ) : !data?.items.length ? (
-        <EmptyState icon={<Mail />} title="Aún no hay mensajes">
-          Cuando alguien escriba desde la página de Contacto, aparecerá aquí.
+        <EmptyState icon={<Mail />} title={archivados ? 'No hay mensajes archivados' : 'No hay mensajes en la bandeja'}>
+          {archivados ? 'Los mensajes que archives aparecerán aquí.' : 'Cuando alguien escriba desde la página de Contacto, aparecerá aquí.'}
         </EmptyState>
       ) : (
         <>
@@ -65,7 +104,7 @@ function Bandeja() {
                     aria-expanded={ver}
                     onClick={() => {
                       setAbierto(ver ? null : m.id);
-                      if (!m.leidoEn) marcar(m.id, true);
+                      if (!m.leidoEn) marcar(m.id, { leido: true });
                     }}
                   >
                     <span className="mensaje-quien">
@@ -73,6 +112,7 @@ function Bandeja() {
                       {m.empresa && <span className="muted"> · {m.empresa}</span>}
                     </span>
                     <span className="badge tone-blue">{ASUNTO[m.asunto] ?? m.asunto}</span>
+                    {m.respondidoEn && <span className="badge tone-teal">Respondido</span>}
                     <span className="muted small">{fechaHora(m.creadoEn)}</span>
                   </button>
                   {ver && (
@@ -87,9 +127,32 @@ function Bandeja() {
                             <Phone size={15} /> {m.telefono}
                           </a>
                         )}
-                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => marcar(m.id, false)}>
-                          <MailOpen size={15} /> Marcar como no leído
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() => marcar(m.id, { respondido: !m.respondidoEn }, m.respondidoEn ? undefined : 'Marcado como respondido.')}
+                        >
+                          <CheckCheck size={15} /> {m.respondidoEn ? 'Quitar «respondido»' : 'Marcar como respondido'}
                         </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => {
+                            setAbierto(null);
+                            marcar(m.id, { archivado: !m.archivadoEn }, m.archivadoEn ? 'Mensaje devuelto a la bandeja.' : 'Mensaje archivado.');
+                          }}
+                        >
+                          {m.archivadoEn ? <ArchiveRestore size={15} /> : <Archive size={15} />} {m.archivadoEn ? 'Devolver a la bandeja' : 'Archivar'}
+                        </button>
+                        {!m.archivadoEn && (
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => marcar(m.id, { leido: false })}>
+                            <MailOpen size={15} /> No leído
+                          </button>
+                        )}
+                        <button type="button" className="icon-btn danger" onClick={() => eliminar(m.id, m.nombre)} aria-label={`Eliminar el mensaje de ${m.nombre}`} title="Eliminar">
+                          <Trash2 size={16} />
+                        </button>
+                        {m.respondidoEn && <span className="muted small">Respondido el {fechaHora(m.respondidoEn)}</span>}
                       </div>
                     </div>
                   )}
@@ -148,7 +211,7 @@ function DatosWeb() {
 
   return (
     <Card title="Datos de contacto en la web">
-      <form className="stack" onSubmit={guardar}>
+      <form className="stack" onSubmit={guardar} noValidate>
         <p className="muted small">Se muestran en la página de Contacto y en el pie. Lo que quede vacío no se muestra.</p>
         <Field label="WhatsApp" error={v.error('whatsapp')} opcional>
           <input className="input" type="tel" value={d.whatsapp} onChange={set('whatsapp')} onBlur={v.tocar('whatsapp')} placeholder="0991234567" />

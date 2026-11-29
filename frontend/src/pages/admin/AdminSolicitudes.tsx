@@ -242,7 +242,7 @@ function Rechazar({ s, onListo }: { s: SolicitudPlan; onListo: () => void }) {
   }
 
   return (
-    <form className="stack" onSubmit={enviar}>
+    <form className="stack" onSubmit={enviar} noValidate>
       <p className="muted">
         Le enviaremos el motivo a <b>{s.email}</b> para que pueda corregirlo y volver a enviar la solicitud.
       </p>

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Building2, CalendarDays, ExternalLink, FileSpreadsheet, MapPin, Pencil, Plus, QrCode, Search, Trash2, Users } from 'lucide-react';
+import { Building2, CalendarDays, ExternalLink, FileSpreadsheet, MapPin, Pencil, Plus, QrCode, Search, Send, Trash2, Users } from 'lucide-react';
 import type { Empresa, Feria, NuevaEmpresa } from '../../types';
 import { empresasApi, feriasApi } from '../../services/api';
 import { normalizar, rangoFechas } from '../../lib/utils';
@@ -11,9 +11,8 @@ import Paginacion from '../../components/Paginacion';
 import { useAsync } from '../../lib/useAsync';
 import { Alert, Avatar, EmptyState, Field, Loader, Modal, PageHeader, ErrorCarga } from '../../components/ui';
 import { CartelStand } from '../../components/Credenciales';
-import PasswordInput from '../../components/PasswordInput';
 import { mensajeError, useToast } from '../../context/ToastContext';
-import { errorEmail, errorNombre, errorPassword, errorRuc, errorTelefono, errorUrl, limpiarRuc } from '../../lib/validacion';
+import { errorEmail, errorNombre, errorRuc, errorTelefono, errorUrl, limpiarRuc } from '../../lib/validacion';
 import { useValidacion } from '../../lib/useValidacion';
 import { ConFeria } from '../../components/FeriaSelector';
 import ImportarEmpresas from './ImportarEmpresas';
@@ -73,6 +72,15 @@ function EmpresasFeria({ feria }: { feria: Feria }) {
       recargar();
     } catch (err) {
       toast.error(mensajeError(err, 'No se pudo eliminar la empresa.'));
+    }
+  }
+
+  async function reenviar(e: Empresa) {
+    try {
+      await empresasApi.invitar(e.id);
+      toast.exito(`Le enviamos a ${e.email} un enlace para crear su contraseña (vence en 7 días).`);
+    } catch (err) {
+      toast.error(mensajeError(err, 'No se pudo enviar el enlace.'));
     }
   }
 
@@ -157,7 +165,11 @@ function EmpresasFeria({ feria }: { feria: Feria }) {
                           {n}
                         </td>
                         <td className="nowrap">
-                          {!e.ruc ? (
+                          {!e.accesoActivo ? (
+                            <span className="badge tone-gray" title="Todavía no creó su contraseña con el enlace de invitación">
+                              Sin activar
+                            </span>
+                          ) : !e.ruc ? (
                             <button type="button" className="badge tone-orange company-ruc-falta" onClick={() => setEditando(e)} title="Editar para agregar el RUC">
                               Falta el RUC
                             </button>
@@ -169,6 +181,14 @@ function EmpresasFeria({ feria }: { feria: Feria }) {
                         </td>
                         <td>
                           <div className="row-actions">
+                            <button
+                              className="icon-btn"
+                              onClick={() => reenviar(e)}
+                              aria-label={`Enviar a ${e.nombre} el enlace para crear su contraseña`}
+                              title={e.accesoActivo ? 'Enviar enlace para crear una contraseña nueva' : 'Reenviar invitación'}
+                            >
+                              <Send size={16} />
+                            </button>
                             <button className="icon-btn" onClick={() => setQr(e)} aria-label={`QR del stand de ${e.nombre}`} title="QR del stand">
                               <QrCode size={16} />
                             </button>
@@ -216,14 +236,13 @@ function EmpresasFeria({ feria }: { feria: Feria }) {
             feria={feria}
             inicial={editando === 'nueva' ? vacia : datosDe(editando)}
             nueva={editando === 'nueva'}
-            onGuardar={async (datos, password) => {
-              const conPassword = password ? { ...datos, password } : datos;
+            onGuardar={async (datos) => {
               if (editando === 'nueva') {
-                await empresasApi.crear({ ...conPassword, feriaId: feria.id });
-                toast.exito(password ? `Empresa «${datos.nombre}» creada. Le enviamos su acceso por correo.` : `Empresa «${datos.nombre}» creada.`);
+                await empresasApi.crear({ ...datos, feriaId: feria.id });
+                toast.exito(`Empresa «${datos.nombre}» creada. Le enviamos a ${datos.email} un enlace para crear su contraseña.`);
               } else {
-                await empresasApi.actualizar(editando.id, conPassword);
-                toast.exito(password ? 'Cambios guardados y contraseña actualizada.' : 'Cambios guardados.');
+                await empresasApi.actualizar(editando.id, datos);
+                toast.exito('Cambios guardados.');
               }
               setEditando(null);
               recargar();
@@ -249,10 +268,11 @@ function fichaCompleta(e: Empresa): boolean {
 }
 
 function datosDe(e: Empresa): DatosEmpresa {
-  const { id: _id, feriaId: _f, creadoEn: _c, ...datos } = e;
+  const { id: _id, feriaId: _f, creadoEn: _c, accesoActivo: _a, ...datos } = e;
   void _id;
   void _f;
   void _c;
+  void _a;
   return datos;
 }
 
@@ -265,10 +285,9 @@ function FormEmpresaBasica({
   feria: Feria;
   inicial: DatosEmpresa;
   nueva: boolean;
-  onGuardar: (d: DatosEmpresa, password: string) => Promise<void>;
+  onGuardar: (d: DatosEmpresa) => Promise<void>;
 }) {
   const [f, setF] = useState<DatosEmpresa>({ ...inicial, ruc: inicial.ruc ?? '' });
-  const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const set = (k: keyof DatosEmpresa) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
@@ -280,7 +299,6 @@ function FormEmpresaBasica({
     contactoNombre: errorNombre(f.contactoNombre, { campo: 'La persona de contacto' }),
     telefono: errorTelefono(f.telefono),
     email: errorEmail(f.email),
-    password: errorPassword(password, nueva),
     sitioWeb: errorUrl(f.sitioWeb ?? ''),
   });
   const props = (k: Parameters<typeof v.error>[0]) => ({ onBlur: v.tocar(k), 'aria-invalid': !!v.error(k) });
@@ -292,7 +310,7 @@ function FormEmpresaBasica({
     setEnviando(true);
     setError(null);
     try {
-      await onGuardar({ ...f, ruc: limpiarRuc(f.ruc ?? '') }, password);
+      await onGuardar({ ...f, ruc: limpiarRuc(f.ruc ?? '') });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al guardar');
       setEnviando(false);
@@ -300,7 +318,7 @@ function FormEmpresaBasica({
   }
 
   return (
-    <form onSubmit={enviar} className="empresa-form">
+    <form onSubmit={enviar} className="empresa-form" noValidate>
       <aside className="empresa-form-feria" aria-label="Feria de la empresa">
         <span className="empresa-form-etiqueta">{nueva ? 'Se registrará en' : 'Participa en'}</span>
         <PortadaFeria nombre={feria.nombre} rubro={feria.rubro} portada={feria.portada} portadaAlt={feria.portadaAlt} className="empresa-form-portada" />
@@ -366,28 +384,13 @@ function FormEmpresaBasica({
           <h3 className="empresa-grid-titulo con-linea">
             Acceso al panel
             <span className="muted small">
-              {nueva ? 'Con estos datos la empresa entra a escanear visitantes y completar su ficha.' : 'Correo y contraseña con los que entra a su panel.'}
+              {nueva
+                ? 'A este correo le llega un enlace para que la empresa cree su propia contraseña. Nadie más la conoce.'
+                : 'Correo con el que la empresa entra a su panel. La contraseña la crea ella con su enlace.'}
             </span>
           </h3>
-          <Field label="Correo" error={v.error('email')}>
-            <input className="input" type="email" inputMode="email" value={f.email} onChange={set('email')} {...props('email')} maxLength={150} />
-          </Field>
-          <Field
-            label="Contraseña"
-            opcional={!nueva}
-            className="span-2"
-            hint={nueva ? 'Le llegará por correo junto con su acceso.' : 'Déjala vacía para no cambiarla.'}
-            error={v.error('password')}
-          >
-            <PasswordInput
-              value={password}
-              onChange={setPassword}
-              onBlur={v.tocar('password')}
-              invalid={!!v.error('password')}
-              autoComplete="new-password"
-              mostrarFuerza
-              visibleInicial
-            />
+          <Field label="Correo" className="span-2" error={v.error('email')}>
+            <input className="input" type="email" inputMode="email" value={f.email} onChange={set('email')} {...props('email')} maxLength={150} placeholder="ventas@empresa.com" />
           </Field>
         </div>
 

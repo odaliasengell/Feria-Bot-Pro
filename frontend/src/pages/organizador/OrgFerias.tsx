@@ -1,5 +1,5 @@
-import { useRef, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { Building2, CalendarDays, Check, Copy, CopyPlus, ImagePlus, Link2, Pencil, Plus, Printer, Trash2, Users } from 'lucide-react';
 import type { CanalRegistro, Feria, NuevaFeria, RubroFeria } from '../../types';
@@ -51,7 +51,12 @@ export default function OrgFerias() {
   const { ferias, feria: actual, cargando, elegir, recargar } = useFeria();
   // Límite de visitantes por feria del plan, para el formulario de una feria nueva.
   const { data: miPlan } = useAsync(() => miPlanApi.obtener(), []);
-  const [editando, setEditando] = useState<Feria | 'nueva' | null>(null);
+  // «Crear feria» desde el Resumen vacío llega con ?nueva=1: el formulario se abre directo.
+  const [params, setParams] = useSearchParams();
+  const [editando, setEditando] = useState<Feria | 'nueva' | null>(() => (params.get('nueva') ? 'nueva' : null));
+  useEffect(() => {
+    if (params.get('nueva')) setParams({}, { replace: true });
+  }, [params, setParams]);
   const [enlace, setEnlace] = useState<Feria | null>(null);
   const [duplicando, setDuplicando] = useState<Feria | null>(null);
   const navigate = useNavigate();
@@ -67,32 +72,10 @@ export default function OrgFerias() {
     }
   }
 
-  const confirmar = useConfirmar();
-  async function eliminar(f: Feria) {
-    const ok = await confirmar({
-      titulo: 'Eliminar feria',
-      mensaje: (
-        <>
-          <p>
-            ¿Eliminar <b>«{f.nombre}»</b>?
-          </p>
-          <p className="muted small">
-            Se borrarán sus {f.totalEmpresas} empresas, sus leads y las inscripciones de {f.totalVisitantes} visitantes. Las cuentas de los
-            visitantes se conservan. No se puede deshacer.
-          </p>
-        </>
-      ),
-      confirmar: 'Eliminar feria',
-      peligro: true,
-    });
-    if (!ok) return;
-    try {
-      await feriasApi.eliminar(f.id);
-      await recargar();
-      toast.exito(`Feria «${f.nombre}» eliminada.`);
-    } catch (err) {
-      toast.error(mensajeError(err, 'No se pudo eliminar la feria.'));
-    }
+  /** Feria por eliminar: abre el diálogo que pide escribir el nombre si tiene datos. */
+  const [eliminando, setEliminando] = useState<Feria | null>(null);
+  function eliminar(f: Feria) {
+    setEliminando(f);
   }
 
   return (
@@ -230,6 +213,30 @@ export default function OrgFerias() {
         )}
       </Modal>
 
+      <Modal open={eliminando !== null} onClose={() => setEliminando(null)} title="Eliminar feria">
+        {eliminando && (
+          <EliminarFeria
+            feria={eliminando}
+            onCancelar={() => setEliminando(null)}
+            onReporte={() => {
+              elegir(eliminando.id);
+              setEliminando(null);
+              navigate('/organizador');
+            }}
+            onEliminada={async (borrados) => {
+              const nombre = eliminando.nombre;
+              setEliminando(null);
+              await recargar();
+              toast.exito(
+                borrados > 0
+                  ? `Feria «${nombre}» eliminada, junto con ${borrados} ${borrados === 1 ? 'cuenta de visitante' : 'cuentas de visitantes'} sin otras ferias.`
+                  : `Feria «${nombre}» eliminada.`,
+              );
+            }}
+          />
+        )}
+      </Modal>
+
       <Modal open={enlace !== null} onClose={() => setEnlace(null)} title="Enlace de registro">
         {enlace && <EnlaceRegistro feria={enlace} />}
       </Modal>
@@ -288,7 +295,7 @@ export function FormFeria({
   }
 
   return (
-    <form onSubmit={enviar} className="feria-form">
+    <form onSubmit={enviar} className="feria-form" noValidate>
       <div className="form-grid feria-form-datos">
         <Field label="Nombre de la feria" full error={v.error('nombre')}>
           <input className="input" value={f.nombre} onChange={set('nombre')} onBlur={v.tocar('nombre')} aria-invalid={!!v.error('nombre')} maxLength={150} placeholder="Ej. Expo Negocios 2026" />
@@ -367,6 +374,82 @@ export function FormFeria({
 }
 
 /** Imagen de portada opcional: subir, cambiar o quitar, con su texto alternativo. */
+/**
+ * Confirmación para eliminar una feria. Si tiene empresas o visitantes, pide escribir su nombre (un clic no basta
+ * para algo que no se puede deshacer) y ofrece descargar el reporte antes.
+ */
+function EliminarFeria({
+  feria: f,
+  onCancelar,
+  onReporte,
+  onEliminada,
+}: {
+  feria: Feria;
+  onCancelar: () => void;
+  onReporte: () => void;
+  onEliminada: (visitantesBorrados: number) => void;
+}) {
+  const conDatos = f.totalEmpresas > 0 || f.totalVisitantes > 0;
+  const [escrito, setEscrito] = useState('');
+  const [borrarVisitantes, setBorrarVisitantes] = useState(true);
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const normal = (t: string) => t.trim().toLowerCase().replace(/\s+/g, ' ');
+  const listo = !conDatos || normal(escrito) === normal(f.nombre);
+
+  async function eliminar() {
+    setEnviando(true);
+    setError(null);
+    try {
+      const r = await feriasApi.eliminar(f.id, borrarVisitantes);
+      onEliminada(r?.visitantesBorrados ?? 0);
+    } catch (err) {
+      setError(mensajeError(err, 'No se pudo eliminar la feria.'));
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <div className="stack">
+      <p>
+        Vas a eliminar <b>«{f.nombre}»</b>. Se borrarán sus {f.totalEmpresas} {f.totalEmpresas === 1 ? 'empresa' : 'empresas'} con sus
+        leads y las inscripciones de {f.totalVisitantes} {f.totalVisitantes === 1 ? 'visitante' : 'visitantes'}. <b>No se puede deshacer.</b>
+      </p>
+      {conDatos && (
+        <div className="eliminar-reporte">
+          <span>¿Quieres conservar los datos? Descarga antes el reporte (Excel) desde el Resumen.</span>
+          <button type="button" className="btn btn-outline btn-sm" onClick={onReporte}>
+            Ir al Resumen
+          </button>
+        </div>
+      )}
+      {f.totalVisitantes > 0 && (
+        <label className="check-linea">
+          <input type="checkbox" checked={borrarVisitantes} onChange={(e) => setBorrarVisitantes(e.target.checked)} />
+          <span>
+            Borrar también las cuentas de los visitantes que <b>solo</b> estaban inscritos en esta feria (los que tienen otras ferias se
+            conservan).
+          </span>
+        </label>
+      )}
+      {conDatos && (
+        <Field label={`Para confirmar, escribe el nombre de la feria: ${f.nombre}`}>
+          <input className="input" value={escrito} onChange={(e) => setEscrito(e.target.value)} autoComplete="off" autoFocus />
+        </Field>
+      )}
+      {error && <Alert>{error}</Alert>}
+      <div className="row-gap">
+        <button type="button" className="btn btn-danger" onClick={eliminar} disabled={!listo || enviando}>
+          <Trash2 size={16} /> {enviando ? 'Eliminando…' : 'Eliminar feria'}
+        </button>
+        <button type="button" className="btn btn-ghost" onClick={onCancelar} disabled={enviando}>
+          Cancelar
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function SelectorPortada({
   nombre,
   rubro,
@@ -488,7 +571,7 @@ function FormDuplicar({
   }
 
   return (
-    <form onSubmit={enviar} className="stack">
+    <form onSubmit={enviar} className="stack" noValidate>
       <p className="muted small">
         Se crea una nueva feria con la descripción, el lugar, la portada y el aforo de «{origen.nombre}». Las empresas y los visitantes no se copian.
       </p>
@@ -647,7 +730,7 @@ function EnlaceRegistro({ feria }: { feria: Feria }) {
             </li>
           ))}
         </ul>
-        <form className="row-gap" onSubmit={crear}>
+        <form data-sin-aviso className="row-gap" onSubmit={crear} noValidate>
           <input
             className="input grow"
             value={nombre}

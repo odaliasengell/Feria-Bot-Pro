@@ -207,7 +207,7 @@ function CambiarPassword({ onListo, onCancelar }: { onListo: () => void; onCance
   }
 
   return (
-    <form className="stack" onSubmit={enviar}>
+    <form className="stack" onSubmit={enviar} noValidate>
       <Field label="Contraseña actual" error={v.error('actual')}>
         <PasswordInput value={actual} onChange={setActual} onBlur={v.tocar('actual')} invalid={!!v.error('actual')} autoComplete="current-password" autoFocus />
       </Field>
@@ -263,7 +263,7 @@ function CambiarCorreo({ actual, onListo, onCancelar }: { actual?: string; onLis
   }
 
   return (
-    <form className="stack" onSubmit={enviar}>
+    <form className="stack" onSubmit={enviar} noValidate>
       <div className="form-grid">
         <Field label="Correo nuevo" error={v.error('email')}>
           <input

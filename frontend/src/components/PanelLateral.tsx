@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { useCerrarConAviso } from '../lib/useCerrarConAviso';
 
 /**
  * Panel que se desliza desde la derecha con el detalle de un registro (como Gmail o HubSpot): la tabla queda corta
@@ -22,21 +23,25 @@ export default function PanelLateral({
   pie?: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Con datos escritos sin guardar dentro, cerrar pregunta antes.
+  const cerrar = useCerrarConAviso(ref, onClose);
   useEffect(() => {
     if (!open) return;
     const anterior = document.activeElement as HTMLElement | null;
     ref.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    // Con un diálogo abierto encima (confirmar, renovar…), Esc cierra solo el diálogo, no el panel.
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('.modal-backdrop') && cerrar();
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
       anterior?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open, cerrar]);
 
   if (!open) return null;
   return (
-    <div className="panel-lateral-fondo" onMouseDown={onClose}>
+    // Solo un clic en el fondo cierra: los clics dentro de un diálogo abierto desde el panel también «suben» hasta aquí.
+    <div className="panel-lateral-fondo" onMouseDown={(e) => e.target === e.currentTarget && cerrar()}>
       <aside
         ref={ref}
         className="panel-lateral"
@@ -51,7 +56,7 @@ export default function PanelLateral({
             <h2>{titulo}</h2>
             {subtitulo && <div className="panel-lateral-sub">{subtitulo}</div>}
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Cerrar">
+          <button type="button" className="icon-btn" onClick={cerrar} aria-label="Cerrar">
             <X size={20} />
           </button>
         </header>

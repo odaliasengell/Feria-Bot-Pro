@@ -63,9 +63,12 @@ export function leerQrVisitante(texto: string): string | null {
   return null;
 }
 
-/** El QR del stand es una URL normal: cualquier cámara del celular la abre. */
+/**
+ * El QR del stand es una URL normal: cualquier cámara del celular la abre. `?qr=1` marca que se escaneó en el stand
+ * (abrir la ficha desde el directorio o un enlace no cuenta como visita).
+ */
 export function qrStand(empresaId: string): string {
-  return `${window.location.origin}/ficha/${empresaId}`;
+  return `${window.location.origin}/ficha/${empresaId}?qr=1`;
 }
 
 export function leerQrStand(texto: string): string | null {
