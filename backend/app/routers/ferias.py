@@ -1,9 +1,10 @@
 import re
 import unicodedata
-from datetime import date
+from datetime import date, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, noload, selectinload
 
@@ -21,6 +22,9 @@ from ..planes import (
 from ..schemas import (
     AsistenciaOut,
     AsistenciaRegistrar,
+    InscritoAcceso,
+    LoteEntradas,
+    LoteEntradasOut,
     CanalCrear,
     CanalOut,
     EmpresaPublicaOut,
@@ -37,7 +41,7 @@ from ..schemas import (
     RecordatorioOut,
     Sesion,
 )
-from ..registros import registrar_actividad
+from ..registros import describir_cambios, registrar_actividad
 from ..security import requiere, sesion_opcional, solo_propio
 from ..utils import ahora, uid
 
@@ -190,10 +194,27 @@ def _con_totales(db: Session, ferias: list[Feria]) -> list[FeriaOut]:
 # ---------- Ferias ----------
 
 
+# Datos internos del organizador que la API pública no devuelve (ni siquiera como null).
+_INTERNOS = {"limite_plan", "aforo", "recordatorio_enviado_en"}
+
+
 def _publica(f: FeriaOut) -> FeriaOut:
     """Lo que ve cualquiera: sin el límite del plan, el aforo ni cuándo se envió el recordatorio (datos internos del
     organizador). `llena` sí se mantiene: es lo que la página pública necesita."""
     return f.model_copy(update={"limite_plan": None, "aforo": None, "recordatorio_enviado_en": None})
+
+
+def _json_publico(datos):
+    """Respuesta pública sin las claves internas (en vez de mandarlas en null)."""
+    def limpio(m):
+        return m.model_dump(mode="json", by_alias=True, exclude=_INTERNOS)
+
+    return JSONResponse(content=[limpio(m) for m in datos] if isinstance(datos, list) else limpio(datos))
+
+
+def visible_al_publico(f: Feria) -> bool:
+    """Las ferias de un organizador suspendido no aparecen en el calendario ni en su página pública."""
+    return f.organizador is None or f.organizador.activo
 
 
 def _gestiona(sesion: Sesion | None, feria: Feria) -> bool:
@@ -220,29 +241,35 @@ def listar_ferias(
             raise HTTPException(status.HTTP_403_FORBIDDEN, "No tienes permiso para esta acción.")
         q = q.where(Feria.organizador_id == sesion.ref_id)
     ferias = db.scalars(q).all()
+    if not mias:
+        ferias = [f for f in ferias if visible_al_publico(f)]
     if activas:
         ferias = [f for f in ferias if f.abierta]
     if estado:
         ferias = [f for f in ferias if f.estado == estado]
     salida = _con_totales(db, list(ferias))
-    return salida if mias else [_publica(f) for f in salida]
+    return salida if mias else _json_publico([_publica(f) for f in salida])
 
 
 @router.get("/ferias/{feria_id}", response_model=FeriaOut)
 def obtener(feria_id: str, db: DB, sesion: Annotated[Sesion | None, Depends(sesion_opcional)]):
     feria = obtener_feria(db, feria_id)
-    salida = _con_totales(db, [feria])[0]
-    return salida if _gestiona(sesion, feria) else _publica(salida)
+    if _gestiona(sesion, feria):
+        return _con_totales(db, [feria])[0]
+    if not visible_al_publico(feria):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Feria no encontrada")
+    return _json_publico(_publica(_con_totales(db, [feria])[0]))
 
 
 @router.get("/ferias/{feria_id}/publica", response_model=FeriaPublicaOut)
 def obtener_publica(feria_id: str, db: DB):
     """Detalle público de la feria con sus empresas (logo, nombre, rubro y stand; sin datos de contacto)."""
-    feria = _publica(_con_totales(db, [obtener_feria(db, feria_id)])[0])
+    modelo = obtener_feria(db, feria_id)
+    if not visible_al_publico(modelo):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Feria no encontrada")
+    feria = _publica(_con_totales(db, [modelo])[0])
     empresas = db.scalars(select(Empresa).where(Empresa.feria_id == feria_id).order_by(Empresa.stand, Empresa.nombre)).all()
-    return FeriaPublicaOut(
-        **feria.model_dump(), empresas=[EmpresaPublicaOut.model_validate(e) for e in empresas]
-    )
+    return _json_publico(FeriaPublicaOut(**feria.model_dump(), empresas=[EmpresaPublicaOut.model_validate(e) for e in empresas]))
 
 
 SesionOrganizador = Annotated[Sesion, Depends(requiere("organizador"))]
@@ -251,7 +278,7 @@ SesionGestor = Annotated[Sesion, Depends(requiere("organizador", "superadmin"))]
 
 
 @router.post("/ferias", response_model=FeriaOut, status_code=status.HTTP_201_CREATED)
-def crear(data: FeriaBase, db: DB, sesion: SesionOrganizador):
+def crear(data: FeriaBase, db: DB, sesion: SesionOrganizador, request: Request):
     org = organizador_de(db, sesion)
     if data.fecha_fin >= date.today():
         exigir_cupo_ferias(db, org)
@@ -261,6 +288,10 @@ def crear(data: FeriaBase, db: DB, sesion: SesionOrganizador):
     exigir_aforo_del_plan(org, data.aforo)
     feria = Feria(**data.model_dump(), id=uid("feria-"), organizador_id=org.id)
     db.add(feria)
+    registrar_actividad(
+        db, sesion, "feria.crear", f"Creó la feria «{feria.nombre}» ({feria.fecha_inicio:%d/%m/%Y} – {feria.fecha_fin:%d/%m/%Y})",
+        entidad="feria", entidad_id=feria.id, request=request,
+    )
     db.commit()
     return _con_totales(db, [feria])[0]
 
@@ -270,6 +301,7 @@ def actualizar(feria_id: str, cambios: FeriaActualizar, db: DB, sesion: SesionGe
     feria = feria_de(db, feria_id, sesion)
     estaba_finalizada = feria.fecha_fin < date.today()
     campos = sorted(cambios.model_dump(exclude_unset=True))
+    antes = {c: getattr(feria, c) for c in campos}
     for campo, valor in cambios.model_dump(exclude_unset=True).items():
         # aforo y portada: null quita el límite / la imagen; en el resto de campos un null se ignora.
         if valor is not None or campo in ("aforo", "portada"):
@@ -288,17 +320,17 @@ def actualizar(feria_id: str, cambios: FeriaActualizar, db: DB, sesion: SesionGe
         # Volver a abrir una feria terminada ocupa un cupo de ferias del plan.
         org = feria.organizador if sesion.role == "superadmin" else organizador_de(db, sesion)
         exigir_cupo_ferias(db, org, excepto=feria.id)
-    if sesion.role == "superadmin":
-        registrar_actividad(
-            db, sesion, "feria.editar", f"Editó «{feria.nombre}» de {feria.organizador.nombre} ({', '.join(campos) or 'sin cambios'})",
-            entidad="feria", entidad_id=feria.id, request=request,
-        )
+    detalle = describir_cambios(antes, {c: getattr(feria, c) for c in campos})
+    de_quien = f" de {feria.organizador.nombre}" if sesion.role == "superadmin" else ""
+    registrar_actividad(
+        db, sesion, "feria.editar", f"Editó «{feria.nombre}»{de_quien} ({detalle})", entidad="feria", entidad_id=feria.id, request=request,
+    )
     db.commit()
     return _con_totales(db, [feria])[0]
 
 
 @router.post("/ferias/{feria_id}/duplicar", response_model=FeriaOut, status_code=status.HTTP_201_CREATED)
-def duplicar(feria_id: str, data: FeriaDuplicar, db: DB, sesion: SesionOrganizador):
+def duplicar(feria_id: str, data: FeriaDuplicar, db: DB, sesion: SesionOrganizador, request: Request):
     """Nueva edición de una feria: copia descripción, lugar, aforo y portada con el nombre y las fechas nuevas.
 
     Las empresas no se copian: cada una entra con su correo, que es único en todo el sistema.
@@ -325,6 +357,10 @@ def duplicar(feria_id: str, data: FeriaDuplicar, db: DB, sesion: SesionOrganizad
         inscripciones_abiertas=True,
     )
     db.add(nueva)
+    registrar_actividad(
+        db, sesion, "feria.crear", f"Creó «{nueva.nombre}» como nueva edición de «{origen.nombre}»",
+        entidad="feria", entidad_id=nueva.id, request=request,
+    )
     db.commit()
     return _con_totales(db, [nueva])[0]
 
@@ -398,6 +434,51 @@ def registrar_asistencia(feria_id: str, data: AsistenciaRegistrar, db: DB, sesio
         ins.asistio_en = ahora()
         db.commit()
     return AsistenciaOut(visitante=visitante, asistio_en=ins.asistio_en, ya_registrada=ya)
+
+
+def _hora_real(en, t_max):
+    """La hora del teléfono, en UTC sin zona y nunca en el futuro (un reloj adelantado no adelanta la entrada)."""
+    if en.tzinfo is not None:
+        en = en.astimezone(timezone.utc).replace(tzinfo=None)
+    return min(en, t_max)
+
+
+@router.get("/ferias/{feria_id}/acceso/lista", response_model=list[InscritoAcceso])
+def lista_acceso(feria_id: str, db: DB, sesion: SesionOrganizador):
+    """Para la puerta sin internet: código, nombre y empresa de cada inscrito, y si ya entró."""
+    feria = feria_de(db, feria_id, sesion)
+    filas = db.execute(
+        select(Visitante.codigo, Visitante.nombre, Visitante.empresa, Inscripcion.asistio_en)
+        .join(Inscripcion, Inscripcion.visitante_id == Visitante.id)
+        .where(Inscripcion.feria_id == feria.id)
+    ).all()
+    return [InscritoAcceso(codigo=c, nombre=n, empresa=e, asistio_en=a) for c, n, e, a in filas]
+
+
+@router.post("/ferias/{feria_id}/asistencia/lote", response_model=LoteEntradasOut)
+def registrar_lote(feria_id: str, data: LoteEntradas, db: DB, sesion: SesionOrganizador):
+    """Entradas registradas sin conexión, cuando vuelve internet. Se guarda la hora real del escaneo; si la persona
+    ya tenía entrada, queda la más temprana."""
+    from .visitantes import buscar_por_codigo_o_email
+
+    feria = feria_de(db, feria_id, sesion)
+    t = ahora()
+    registradas, ya, faltan = 0, 0, []
+    for e in data.entradas:
+        v = buscar_por_codigo_o_email(db, e.codigo)
+        ins = db.scalar(select(Inscripcion).where(Inscripcion.feria_id == feria.id, Inscripcion.visitante_id == v.id)) if v else None
+        if not ins:
+            faltan.append(e.codigo)
+            continue
+        hora = _hora_real(e.en, t)
+        if ins.asistio_en is None:
+            ins.asistio_en = hora
+            registradas += 1
+        else:
+            ins.asistio_en = min(ins.asistio_en, hora)
+            ya += 1
+    db.commit()
+    return LoteEntradasOut(registradas=registradas, ya_registradas=ya, no_encontradas=faltan)
 
 
 @router.get("/ferias/{feria_id}/estadisticas", response_model=EstadisticasOut)

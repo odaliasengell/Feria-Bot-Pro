@@ -7,13 +7,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 
+from . import payphone
 from .cifrado import revisar_clave as revisar_clave_cifrado
 from .config import revisar_clave_jwt, settings
 from .errores import traducir
 from .limites import permitir_peticion
 from .database import Base, SessionLocal, engine
 from .migraciones import migrar
-from .routers import admin, auth, contacto, demo, empresas, ferias, leads, legal, sitio, solicitudes, visitantes, vistas
+from .routers import admin, auth, contacto, empresas, ferias, leads, legal, sitio, solicitudes, visitantes, vistas
 from .planes import crear_planes_iniciales
 from .seed import crear_organizador_inicial, crear_superadmin_inicial
 
@@ -24,6 +25,9 @@ async def lifespan(_: FastAPI):
     if aviso:
         log.warning("ATENCIÓN: %s", aviso)
     aviso = revisar_clave_cifrado()
+    if aviso:
+        log.warning("ATENCIÓN: %s", aviso)
+    aviso = payphone.revisar_configuracion()
     if aviso:
         log.warning("ATENCIÓN: %s", aviso)
     Base.metadata.create_all(engine)
@@ -43,8 +47,9 @@ log.addHandler(_consola)
 log.setLevel(logging.INFO)
 log.propagate = False
 
-# En producción no se publica la documentación interactiva (/docs, /redoc, /openapi.json): sería un mapa de la API.
-_docs = {} if not settings.es_produccion else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+# La documentación interactiva (/docs, /redoc, /openapi.json) es un mapa de la API: apagada salvo que se pida con
+# API_DOCS=true (el .env de desarrollo local la enciende), y nunca en producción.
+_docs = {} if settings.api_docs and not settings.es_produccion else {"docs_url": None, "redoc_url": None, "openapi_url": None}
 app = FastAPI(title="FeriaBot Pro API", version="0.1.0", lifespan=lifespan, **_docs)
 
 app.add_middleware(
@@ -117,7 +122,7 @@ async def error_inesperado(request: Request, exc: Exception):
     return JSONResponse(status_code=500, content={"detail": "Ocurrió un error inesperado en el servidor. Intenta de nuevo en unos segundos."})
 
 
-for r in (auth, admin, solicitudes, contacto, ferias, empresas, visitantes, leads, vistas, demo, legal, sitio):
+for r in (auth, admin, solicitudes, contacto, ferias, empresas, visitantes, leads, vistas, legal, sitio):
     app.include_router(r.router)
 
 

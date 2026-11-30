@@ -3,14 +3,21 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 
+from .. import dos_pasos
 from ..config import settings
 from ..correo import enviar_aviso_cuenta_existente, enviar_aviso_sin_cuenta, enviar_sin_fallar
 from ..database import DB
 from ..limites import exigir_cuenta_libre, limitar_clave, limite, registrar_exito, registrar_fallo
-from ..models import Empresa, Organizador, SesionAbierta, SuperAdmin, UsuarioEmpresa, Visitante
+from ..models import DosPasos, Empresa, Organizador, SesionAbierta, SuperAdmin, UsuarioEmpresa, Visitante
 from ..schemas import (
     CambiarCorreo,
     CambiarPassword,
+    CodigoDosPasos,
+    CodigosRespaldo,
+    ConfirmarConPassword,
+    DesafioDosPasos,
+    DosPasosIniciado,
+    LoginDosPasos,
     EnviarCodigo,
     EnviarCodigoOut,
     LoginPassword,
@@ -85,6 +92,31 @@ def _ingresar(db: DB, sesion: Sesion, request: Request, email: str = "") -> Toke
 
 
 Cuenta = Empresa | Organizador | UsuarioEmpresa | SuperAdmin
+RespuestaIngreso = TokenOut | DesafioDosPasos
+
+
+def _clave_cuenta(cuenta: Cuenta) -> str:
+    """Misma clave que las sesiones: «organizador:<id>», «empresa:<id>», «vendedor:<id>», «superadmin:<id>»."""
+    if isinstance(cuenta, UsuarioEmpresa):
+        return f"vendedor:{cuenta.id}"
+    tipo = "empresa" if isinstance(cuenta, Empresa) else "superadmin" if isinstance(cuenta, SuperAdmin) else "organizador"
+    return f"{tipo}:{cuenta.id}"
+
+
+def _cuenta_por_clave(db: DB, clave: str) -> Cuenta | None:
+    tipo, _, cid = clave.partition(":")
+    modelo = {"organizador": Organizador, "superadmin": SuperAdmin, "empresa": Empresa, "vendedor": UsuarioEmpresa}.get(tipo)
+    return db.get(modelo, cid) if modelo else None
+
+
+def _ingresar_cuenta(db: DB, cuenta: Cuenta, request: Request, email: str = "") -> RespuestaIngreso:
+    """Contraseña correcta: abre la sesión, o pide el código de la app si la cuenta tiene verificación en dos pasos."""
+    sesion = _sesion_de(cuenta)
+    clave = _clave_cuenta(cuenta)
+    if dos_pasos.activa(db, clave):
+        db.commit()
+        return DesafioDosPasos(desafio=dos_pasos.crear_desafio(clave))
+    return _ingresar(db, sesion, request, email)
 
 CUENTA_SUSPENDIDA = "Tu cuenta está suspendida. Comunícate con FeriaBot Pro para reactivarla."
 
@@ -115,7 +147,7 @@ CODIGOS_POR_CORREO = (3, 600)
 SPAM = "No se pudo completar la solicitud."
 
 
-@router.post("/organizador", response_model=TokenOut, dependencies=LIMITE_LOGIN)
+@router.post("/organizador", response_model=RespuestaIngreso, dependencies=LIMITE_LOGIN)
 def login_organizador(data: LoginPassword, db: DB, request: Request):
     email = data.email.lower()
     clave = f"organizador:{email}"
@@ -124,10 +156,10 @@ def login_organizador(data: LoginPassword, db: DB, request: Request):
     if not _password_correcta(data.password, org.password_hash if org else None):
         raise _fallo_login(db, clave, "organizador", email, request)
     registrar_exito(clave)
-    return _ingresar(db, _sesion_de(org), request, email)
+    return _ingresar_cuenta(db, org, request, email)
 
 
-@router.post("/superadmin", response_model=TokenOut, dependencies=LIMITE_LOGIN)
+@router.post("/superadmin", response_model=RespuestaIngreso, dependencies=LIMITE_LOGIN)
 def login_superadmin(data: LoginPassword, db: DB, request: Request):
     """Ingreso del equipo de FeriaBot Pro (Super Administrador)."""
     email = data.email.lower()
@@ -137,10 +169,10 @@ def login_superadmin(data: LoginPassword, db: DB, request: Request):
     if not _password_correcta(data.password, sa.password_hash if sa else None):
         raise _fallo_login(db, clave, "superadmin", email, request)
     registrar_exito(clave)
-    return _ingresar(db, _sesion_de(sa), request, email)
+    return _ingresar_cuenta(db, sa, request, email)
 
 
-@router.post("/empresa", response_model=TokenOut, dependencies=LIMITE_LOGIN)
+@router.post("/empresa", response_model=RespuestaIngreso, dependencies=LIMITE_LOGIN)
 def login_empresa(data: LoginPassword, db: DB, request: Request):
     """La empresa con su correo principal o uno de sus vendedores con el suyo."""
     email = data.email.lower()
@@ -157,7 +189,7 @@ def login_empresa(data: LoginPassword, db: DB, request: Request):
     if not _password_correcta(data.password, cuenta.password_hash if cuenta else None):
         raise _fallo_login(db, clave, "empresa", email, request)
     registrar_exito(clave)
-    return _ingresar(db, _sesion_de(cuenta), request, email)
+    return _ingresar_cuenta(db, cuenta, request, email)
 
 
 @router.post("/visitante", response_model=TokenOut, dependencies=LIMITE_VISITANTE)
@@ -233,7 +265,7 @@ def recuperar_enviar_codigo(data: RecuperarEnviar, db: DB):
     return EnviarCodigoOut(email=email, minutos=settings.codigo_minutos)
 
 
-@router.post("/recuperar/cambiar", response_model=TokenOut, dependencies=LIMITE_LOGIN)
+@router.post("/recuperar/cambiar", response_model=RespuestaIngreso, dependencies=LIMITE_LOGIN)
 def recuperar_cambiar(data: RecuperarCambiar, db: DB, request: Request):
     """Cambia la contraseña con el código recibido e inicia sesión. Cierra las demás sesiones de la cuenta."""
     email = data.email.lower()
@@ -248,7 +280,36 @@ def recuperar_cambiar(data: RecuperarCambiar, db: DB, request: Request):
         db, rol=sesion.role, actor_id=sesion.usuario_id or sesion.ref_id or "", actor_nombre=sesion.usuario_nombre or sesion.nombre,
         accion="auth.recuperar", descripcion=f"Restableció su contraseña con un código enviado a {email}", request=request,
     )
+    # Quien tiene el correo no tiene por eso el teléfono: con verificación en dos pasos, igual se pide el código.
+    if dos_pasos.activa(db, _clave_cuenta(cuenta)):
+        db.commit()
+        return DesafioDosPasos(desafio=dos_pasos.crear_desafio(_clave_cuenta(cuenta)))
     return abrir(db, sesion)
+
+
+@router.post("/2fa", response_model=TokenOut, dependencies=LIMITE_LOGIN)
+def ingresar_dos_pasos(data: LoginDosPasos, db: DB, request: Request):
+    """Segundo paso del ingreso: el código de la app (o uno de respaldo) tras la contraseña correcta."""
+    clave = dos_pasos.leer_desafio(data.desafio)
+    limite_clave = f"2fa:{clave}"
+    exigir_cuenta_libre(limite_clave)
+    cuenta = _cuenta_por_clave(db, clave)
+    fila = dos_pasos.de(db, clave)
+    if not cuenta or not fila or not fila.activo_en:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Vuelve a escribir tu contraseña.")
+    if not dos_pasos.comprobar(fila, data.codigo):
+        quedan = registrar_fallo(limite_clave)
+        registrar_acceso(
+            db, rol=_sesion_de(cuenta).role, actor_id=cuenta.id, actor_nombre=cuenta.email or "", request=request,
+            accion="auth.2fa_fallido", descripcion="Código de verificación en dos pasos incorrecto",
+        )
+        db.commit()
+        if quedan == 0:
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Demasiados códigos incorrectos. Espera 15 minutos e inténtalo de nuevo.")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "El código no es correcto o ya venció. Escribe el que muestra ahora tu app.")
+    registrar_exito(limite_clave)
+    respaldo = len(data.codigo.replace("-", "").replace(" ", "")) == 8
+    return _ingresar(db, _sesion_de(cuenta), request, f"{cuenta.email}, con un código de respaldo" if respaldo else cuenta.email or "")
 
 
 # ---------- Cuenta propia del organizador o la empresa ----------
@@ -363,12 +424,91 @@ def mi_cuenta(db: DB, sesion: SesionConPassword):
     cuenta = _cuenta_de_sesion(db, sesion)
     actual = db.get(SesionAbierta, sesion.sid) if sesion.sid else None
     total = abiertas(db, cuenta_de(sesion))
+    fila = dos_pasos.de(db, cuenta_de(sesion))
     return MiCuentaOut(
         nombre=sesion.usuario_nombre or cuenta.nombre,
         email=cuenta.email or "",
         sesion_desde=actual.creado_en if actual else None,
         otras_sesiones=max(total - (1 if actual and actual.cerrada_en is None else 0), 0),
+        dos_pasos=bool(fila and fila.activo_en),
+        respaldos_restantes=len(fila.respaldo or []) if fila and fila.activo_en else 0,
     )
+
+
+# ---------- Verificación en dos pasos (desde Mi cuenta) ----------
+
+
+def _registrar_2fa(db: DB, sesion: Sesion, request: Request, accion: str, descripcion: str) -> None:
+    registrar_acceso(
+        db, rol=sesion.role, actor_id=sesion.usuario_id or sesion.ref_id or "", actor_nombre=sesion.usuario_nombre or sesion.nombre,
+        accion=accion, descripcion=descripcion, request=request,
+    )
+
+
+@router.post("/2fa/iniciar", response_model=DosPasosIniciado)
+def iniciar_dos_pasos(data: ConfirmarConPassword, db: DB, sesion: SesionConPassword):
+    """Paso 1 de activarla: secreto nuevo (aún sin efecto) para escanear con la app. Pide la contraseña."""
+    cuenta = _cuenta_de_sesion(db, sesion)
+    _confirmar_password(cuenta, data.password)
+    clave = cuenta_de(sesion)
+    fila = dos_pasos.de(db, clave)
+    if fila and fila.activo_en:
+        raise HTTPException(status.HTTP_409_CONFLICT, "La verificación en dos pasos ya está activa.")
+    secreto = dos_pasos.generar_secreto()
+    if fila:
+        fila.secreto, fila.ultimo_paso, fila.respaldo = secreto, 0, []
+    else:
+        db.add(DosPasos(cuenta=clave, secreto=secreto, ultimo_paso=0, respaldo=[]))
+    db.commit()
+    return DosPasosIniciado(secreto=secreto, uri=dos_pasos.uri(secreto, cuenta.email or sesion.nombre))
+
+
+@router.post("/2fa/activar", response_model=CodigosRespaldo)
+def activar_dos_pasos(data: CodigoDosPasos, db: DB, sesion: SesionConPassword, request: Request):
+    """Paso 2: el primer código de la app confirma que quedó bien configurada. Devuelve los códigos de respaldo."""
+    fila = dos_pasos.de(db, cuenta_de(sesion))
+    if not fila or fila.activo_en:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Vuelve a empezar la activación.")
+    paso = dos_pasos.paso_valido(fila.secreto, data.codigo, fila.ultimo_paso or 0)
+    if paso is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "El código no coincide. Revisa que la hora de tu teléfono esté bien y escribe el código que muestra ahora.",
+        )
+    fila.ultimo_paso = paso
+    codigos = dos_pasos.activar(fila)
+    # Las demás sesiones abiertas entraron sin el segundo paso: se cierran.
+    cerrar_todas(db, cuenta_de(sesion), excepto=sesion.sid)
+    _registrar_2fa(db, sesion, request, "auth.2fa_activada", "Activó la verificación en dos pasos (se cerraron sus otras sesiones)")
+    db.commit()
+    return CodigosRespaldo(codigos=codigos)
+
+
+@router.post("/2fa/respaldo", response_model=CodigosRespaldo)
+def nuevos_respaldos(data: ConfirmarConPassword, db: DB, sesion: SesionConPassword, request: Request):
+    """Códigos de respaldo nuevos (los anteriores dejan de servir)."""
+    cuenta = _cuenta_de_sesion(db, sesion)
+    _confirmar_password(cuenta, data.password)
+    fila = dos_pasos.de(db, cuenta_de(sesion))
+    if not fila or not fila.activo_en:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "La verificación en dos pasos no está activa.")
+    codigos, fila.respaldo = dos_pasos.nuevos_respaldos()
+    _registrar_2fa(db, sesion, request, "auth.2fa_respaldo", "Generó códigos de respaldo nuevos")
+    db.commit()
+    return CodigosRespaldo(codigos=codigos)
+
+
+@router.post("/2fa/desactivar", status_code=status.HTTP_204_NO_CONTENT)
+def desactivar_dos_pasos(data: ConfirmarConPassword, db: DB, sesion: SesionConPassword, request: Request):
+    """Quita la verificación en dos pasos de la propia cuenta (pide la contraseña)."""
+    cuenta = _cuenta_de_sesion(db, sesion)
+    _confirmar_password(cuenta, data.password)
+    fila = dos_pasos.de(db, cuenta_de(sesion))
+    if fila:
+        db.delete(fila)
+    _registrar_2fa(db, sesion, request, "auth.2fa_desactivada", "Desactivó la verificación en dos pasos")
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/cerrar-otras", status_code=status.HTTP_204_NO_CONTENT)

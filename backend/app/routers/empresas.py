@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -10,7 +10,9 @@ from ..limites import limite
 from ..database import DB
 from ..exportar import MIME_XLSX
 from ..importar import ArchivoInvalido, leer, plantilla_xlsx
-from ..models import Empresa, Feria, UsuarioEmpresa
+from ..models import DosPasos, Empresa, Feria, UsuarioEmpresa
+from ..sesiones import cerrar_todas
+from ..registros import describir_cambios, registrar_actividad
 from ..schemas import (
     EmpresaActualizar,
     EmpresaCrear,
@@ -153,6 +155,7 @@ async def importar(
     tareas: BackgroundTasks,
     feria_id: Annotated[str, Query(alias="feriaId")],
     archivo: Annotated[UploadFile, File(description="Excel .xlsx con las columnas de la plantilla")],
+    request: Request,
 ):
     """Crea las empresas válidas en la feria; las filas con errores se informan y no detienen la carga."""
     feria = feria_de(db, feria_id, sesion)
@@ -187,6 +190,12 @@ async def importar(
                 fotos=[],
             )
         )
+    if resultado.validas:
+        registrar_actividad(
+            db, sesion, "empresa.importar",
+            f"Importó {len(resultado.validas)} empresas desde Excel a «{feria.nombre}» ({len(resultado.errores)} filas con errores)",
+            entidad="feria", entidad_id=feria.id, request=request,
+        )
     db.commit()
     # Cada empresa recibe su enlace para crear la contraseña.
     for empresa in db.scalars(select(Empresa).where(Empresa.feria_id == feria.id, Empresa.email.in_([f.datos["email"] for f in resultado.validas]))):
@@ -204,7 +213,7 @@ def obtener(empresa_id: str, db: DB, sesion: Annotated[Sesion | None, Depends(se
 
 
 @router.post("", response_model=EmpresaOut, status_code=status.HTTP_201_CREATED)
-def crear(data: EmpresaCrear, db: DB, tareas: BackgroundTasks, sesion: Annotated[Sesion, Depends(requiere("organizador"))]):
+def crear(data: EmpresaCrear, db: DB, tareas: BackgroundTasks, sesion: Annotated[Sesion, Depends(requiere("organizador"))], request: Request):
     campos = data.model_dump()
     campos["email"] = campos["email"].lower()
     _validar_email_libre(db, campos["email"])
@@ -214,6 +223,10 @@ def crear(data: EmpresaCrear, db: DB, tareas: BackgroundTasks, sesion: Annotated
     _validar_stand_libre(db, feria.id, data.stand)
     empresa = Empresa(**campos, id=uid("emp-"), password_hash=None)
     db.add(empresa)
+    registrar_actividad(
+        db, sesion, "empresa.crear", f"Agregó la empresa «{empresa.nombre}» (stand {empresa.stand or 'sin asignar'}) a «{feria.nombre}»",
+        entidad="empresa", entidad_id=empresa.id, request=request,
+    )
     db.commit()
     # En segundo plano: la empresa se crea aunque el correo falle (el organizador puede reenviar el enlace).
     invitar(tareas, empresa, feria)
@@ -229,17 +242,35 @@ def reenviar_invitacion(empresa_id: str, db: DB, tareas: BackgroundTasks, sesion
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.delete("/{empresa_id}/dos-pasos", status_code=status.HTTP_204_NO_CONTENT)
+def quitar_dos_pasos(empresa_id: str, db: DB, sesion: Annotated[Sesion, Depends(requiere("organizador"))]):
+    """La empresa perdió el teléfono y los códigos de respaldo: vuelve a entrar solo con su contraseña (y puede activarla
+    de nuevo). El organizador debe confirmar antes que de verdad es la empresa quien lo pide."""
+    empresa = empresa_de(db, empresa_id, sesion)
+    fila = db.get(DosPasos, f"empresa:{empresa.id}")
+    if not fila or not fila.activo_en:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Esta empresa no tiene la verificación en dos pasos activa.")
+    db.delete(fila)
+    cerrar_todas(db, f"empresa:{empresa.id}")
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.patch("/{empresa_id}", response_model=EmpresaOut)
 def actualizar(
     empresa_id: str,
     cambios: EmpresaActualizar,
     db: DB,
     sesion: Annotated[Sesion, Depends(requiere("organizador", "empresa"))],
+    request: Request,
 ):
     solo_propio(sesion, "empresa", empresa_id)
+    if sesion.usuario_id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo la cuenta principal de la empresa puede editar la ficha del stand.")
     empresa = empresa_de(db, empresa_id, sesion)
 
     datos = cambios.model_dump(exclude_unset=True)
+    antes = {c: getattr(empresa, c, None) for c in datos}
     if datos.get("email"):
         datos["email"] = datos["email"].lower()
         _validar_email_libre(db, datos["email"], excepto=empresa.id)
@@ -260,6 +291,10 @@ def actualizar(
             continue
         setattr(empresa, campo, valor)
 
+    detalle = describir_cambios(antes, {c: getattr(empresa, c, None) for c in antes})
+    if detalle != "sin cambios":
+        quien = "su ficha" if sesion.role == "empresa" else f"la empresa «{empresa.nombre}»"
+        registrar_actividad(db, sesion, "empresa.editar", f"Editó {quien} ({detalle})", entidad="empresa", entidad_id=empresa.id, request=request)
     db.commit()
     return empresa
 
@@ -319,8 +354,13 @@ def eliminar_usuario(empresa_id: str, usuario_id: str, db: DB, sesion: SesionEqu
 
 
 @router.delete("/{empresa_id}", status_code=status.HTTP_204_NO_CONTENT)
-def eliminar(empresa_id: str, db: DB, sesion: Annotated[Sesion, Depends(requiere("organizador"))]):
+def eliminar(empresa_id: str, db: DB, sesion: Annotated[Sesion, Depends(requiere("organizador"))], request: Request):
     # Sus leads y vistas se borran por ON DELETE CASCADE.
-    db.delete(empresa_de(db, empresa_id, sesion))
+    empresa = empresa_de(db, empresa_id, sesion)
+    registrar_actividad(
+        db, sesion, "empresa.eliminar", f"Eliminó la empresa «{empresa.nombre}» (stand {empresa.stand}) de «{empresa.feria.nombre}»",
+        entidad="empresa", entidad_id=empresa.id, request=request,
+    )
+    db.delete(empresa)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

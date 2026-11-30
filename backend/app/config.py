@@ -27,7 +27,8 @@ class Settings(BaseSettings):
     superadmin_password: str = "superadmin123"
     superadmin_nombre: str = "FeriaBot Pro"
 
-    demo_mode: bool = True
+    # Documentación interactiva de la API (/docs). Solo para desarrollar; en producción se ignora.
+    api_docs: bool = False
 
     # «produccion» al publicar: no crea cuentas con contraseñas de ejemplo y exige claves fuertes. También cuenta como
     # producción tener FORZAR_HTTPS=true.
@@ -68,9 +69,6 @@ class Settings(BaseSettings):
     # PayPhone (pago con tarjeta). Sin token y store id, el pago con tarjeta queda desactivado.
     payphone_token: str = ""
     payphone_store_id: str = ""
-    # Modo demostración (solo desarrollo): sin cuenta de PayPhone, una cajita de prueba simula el pago y el backend
-    # simula la confirmación; el resto del flujo es el real. Nunca activarlo en producción.
-    payphone_demo: bool = False
     # Confirmación de la Cajita de Pagos (solo se cambia para pruebas locales).
     payphone_confirm_url: str = "https://paymentbox.payphonetodoesposible.com/api/confirm"
 

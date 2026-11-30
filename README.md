@@ -161,8 +161,7 @@ Una sola cuenta de visitante sirve para varias ferias, con el mismo código.
 | **Transferencia** | El cliente ve los datos bancarios y sube el comprobante | Un encargado del equipo, desde *Solicitudes* |
 
 Al activarse, se crea la cuenta del organizador con el plan por 1 mes o 1 año y le llega su acceso por correo. Sin
-credenciales de PayPhone, la tarjeta aparece como «Próximamente»; en desarrollo existe un **modo demostración**
-(`PAYPHONE_DEMO=true`) que simula el pago sin cobrar.
+credenciales de PayPhone, la tarjeta aparece como «Próximamente» y solo se ofrece transferencia.
 
 ---
 
@@ -292,7 +291,7 @@ Arranca la API (las tablas se crean solas):
 ```powershell
 .\.venv\Scripts\python -m uvicorn app.main:app --reload --port 8000
 ```
-Documentación interactiva de la API: **http://localhost:8000/docs**
+Documentación interactiva de la API: **http://localhost:8000/docs** (con `API_DOCS=true`, que trae el `.env.example`).
 
 ### 3. Frontend
 ```powershell
@@ -335,7 +334,7 @@ docker compose down              # apagar (los datos se conservan)
 docker compose down -v           # apagar y BORRAR la base de datos
 ```
 
-- Documentación de la API: http://localhost:8080/api/docs
+- Documentación de la API: http://localhost:8080/api/docs, solo si pones `API_DOCS=true` en el `.env` (apagada por defecto).
 - Para cambiar contraseñas, claves, correo o puerto, copia `.env.docker.example` como `.env` en la raíz del
   proyecto y edítalo. Sin ese archivo se usan valores de desarrollo, **no aptos para producción**.
 
@@ -416,7 +415,7 @@ Accesos de los datos de prueba: empresas `<empresa>.<feria>@example.com` / `empr
 | `CORS_ORIGINS` | Orígenes que pueden llamar a la API |
 | `FORZAR_HTTPS` | Redirección a HTTPS y HSTS en producción |
 | `LIMITES_ACTIVOS` · `REDIS_URL` | Anti fuerza bruta; Redis opcional |
-| `PAYPHONE_TOKEN` · `PAYPHONE_STORE_ID` · `PAYPHONE_DEMO` | Pago con tarjeta y modo demostración |
+| `PAYPHONE_TOKEN` · `PAYPHONE_STORE_ID` | Pago con tarjeta (vacías = solo transferencia) |
 | `SUPERADMIN_*` · `ADMIN_*` | Cuentas iniciales (ver arriba) |
 | `RESPONSABLE_*` | Datos del responsable en los textos legales |
 
@@ -452,6 +451,8 @@ La lista completa con valores por defecto está en [`backend/README.md`](backend
 | Validación | Todo dato se valida también en el backend (Pydantic), con mensajes en español |
 | Transporte | HTTPS con HSTS en producción y cabeceras de seguridad (CSP, X-Frame-Options, etc.) |
 | Pagos | Los datos de la tarjeta los captura PayPhone; nunca pasan por el servidor de FeriaBot Pro |
+| Verificación en dos pasos | Opcional para organizador, empresa y Super Administrador (desde *Mi cuenta*): código de 6 dígitos de una app autenticadora (TOTP), 10 códigos de respaldo de un solo uso; también se pide al recuperar la contraseña. Si se pierde el teléfono, el Super Administrador (organizadores y equipo) o el organizador (empresas) puede quitarla |
+| Sin conexión | Si el wifi de la feria se cae, la puerta valida las tarjetas con la lista de inscritos descargada y las empresas guardan los contactos en el teléfono; todo se envía solo al volver internet, con la hora real del escaneo |
 
 **LOPDP (Ecuador)**
 - Política de privacidad y de tratamiento de datos versionadas; el visitante las acepta al registrarse.
@@ -493,7 +494,7 @@ pagos falsos, límites atacados en paralelo, fuerza bruta). Solo contra un entor
 [`backend/README.md`](backend/README.md#protección-contra-spam-y-seguridad).
 
 Además, `npm run build` revisa los tipos de TypeScript, y la documentación interactiva
-(http://localhost:8000/docs, solo en desarrollo) permite probar cada endpoint desde el navegador.
+(http://localhost:8000/docs, solo en desarrollo con `API_DOCS=true`) permite probar cada endpoint desde el navegador.
 
 ---
 
@@ -543,8 +544,8 @@ Lista de verificación:
    contraseña; `--listar` muestra quiénes tienen acceso.
 4. **Correo**: configura `SMTP_*` (Gmail con contraseña de aplicación u otro proveedor).
 5. **Pagos**: cuenta en Payphone Business, aplicación WEB en Payphone Developer con tu dominio y como URL de respuesta
-   `https://tu-dominio.com/contratar/resultado`; luego `PAYPHONE_TOKEN` y `PAYPHONE_STORE_ID`. Nunca actives
-   `PAYPHONE_DEMO` en producción.
+   `https://tu-dominio.com/contratar/resultado`; luego `PAYPHONE_TOKEN` y `PAYPHONE_STORE_ID`. La cajita solo
+   funciona en el dominio registrado y con https: al arrancar, la API avisa en los logs si falta algo.
 6. **Datos bancarios y precios**: complétalos desde el panel del Super Administrador (*Planes*).
 7. **Redis** (si hay varios procesos o servidores): `REDIS_URL` y `pip install redis`.
 8. **Buscadores**: reenvía `/robots.txt` y `/sitemap.xml` a la API y registra el sitemap en Google Search Console.

@@ -42,6 +42,8 @@ services:
     environment:
       DATABASE_URL: mysql+pymysql://feriabot:${MYSQL_PASSWORD:-feriabot}@db:3306/feriabot?charset=utf8mb4
       ENTORNO: ${ENTORNO:-desarrollo}
+      # Documentación interactiva en /api/docs: apagada salvo API_DOCS=true en el .env.
+      API_DOCS: ${API_DOCS:-false}
       JWT_SECRET: ${JWT_SECRET:-solo-para-docker-local-cambia-esta-clave-en-produccion-0123456789}
       CLAVE_CIFRADO: ${CLAVE_CIFRADO:-}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
@@ -52,7 +54,9 @@ services:
       SMTP_USER: ${SMTP_USER:-feriabot}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-feriabot}
       MAIL_FROM: ${MAIL_FROM:-}
-      PAYPHONE_DEMO: ${PAYPHONE_DEMO:-true}
+      # Pago con tarjeta: credenciales de Payphone Developer. Vacías = solo transferencia.
+      PAYPHONE_TOKEN: ${PAYPHONE_TOKEN:-}
+      PAYPHONE_STORE_ID: ${PAYPHONE_STORE_ID:-}
     # La API no se publica: se entra por la web (http://localhost:8080/api/...).
 
   # Correo de pruebas: recibe todo lo que envía la API y lo muestra en http://localhost:8025 (no sale a internet).

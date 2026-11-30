@@ -10,13 +10,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
+
+from .. import dos_pasos
 
 from ..sesiones import cerrar_todas
 from ..config import settings
 from ..correo import enviar_acceso_organizador, enviar_invitacion_equipo, enviar_sin_fallar
 from ..database import DB
-from ..models import AceptacionPolitica, Auditoria, Empresa, Feria, Inscripcion, Lead, Organizador, Plan, SolicitudPlan, SuperAdmin, Visitante
+from ..models import AceptacionPolitica, Auditoria, DosPasos, Empresa, Feria, Inscripcion, Lead, Organizador, Plan, SolicitudPlan, SuperAdmin, Visitante
 from ..paginacion import BuscarParam, PaginaParam, PorPaginaParam, coincide, recortar, total
 from ..registros import registrar_actividad
 from ..planes import PLANES_IDS, estado_cuenta, plan_de, puede_operar
@@ -97,9 +99,19 @@ def _out(org: Organizador) -> OrganizadorOut:
 
 
 def _admin_out(org: Organizador, uso: UsoPlan) -> OrganizadorAdminOut:
+    db = object_session(org)
     return OrganizadorAdminOut.model_validate(
-        {**_out(org).model_dump(), "notas": org.notas or "", "uso": uso}
+        {**_out(org).model_dump(), "notas": org.notas or "", "uso": uso, "dos_pasos": bool(db and dos_pasos.activa(db, f"organizador:{org.id}"))}
     )
+
+
+def _quitar_dos_pasos(db: Session, clave: str) -> None:
+    fila = db.get(DosPasos, clave)
+    if not fila or not fila.activo_en:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Esta cuenta no tiene la verificación en dos pasos activa.")
+    db.delete(fila)
+    # Quien la perdió puede tener sesiones abiertas en otro equipo (el teléfono perdido, por ejemplo): se cierran.
+    cerrar_todas(db, clave)
 
 
 def _obtener(db: Session, organizador_id: str) -> Organizador:
@@ -247,6 +259,17 @@ def reenviar_invitacion_organizador(organizador_id: str, db: DB, sesion: SesionS
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.delete("/admin/organizadores/{organizador_id}/dos-pasos", status_code=status.HTTP_204_NO_CONTENT)
+def quitar_dos_pasos_organizador(organizador_id: str, db: DB, sesion: SesionSuper, request: Request):
+    """Perdió el teléfono y los códigos de respaldo: se quita la verificación para que vuelva a entrar con su
+    contraseña (y la active de nuevo). Confirma su identidad por otro medio antes de hacerlo."""
+    org = _obtener(db, organizador_id)
+    _quitar_dos_pasos(db, f"organizador:{org.id}")
+    registrar_actividad(db, sesion, "organizador.2fa_quitada", f"Quitó la verificación en dos pasos de {org.nombre}", entidad="organizador", entidad_id=org.id, request=request)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.patch("/admin/organizadores/{organizador_id}", response_model=OrganizadorAdminOut)
 def actualizar_organizador(organizador_id: str, cambios: OrganizadorActualizar, db: DB, sesion: SesionSuper, request: Request):
     """Edita la ficha, cambia el plan o su vigencia, suspende/reactiva o asigna una contraseña nueva."""
@@ -374,7 +397,11 @@ def crear_usuario(data: SuperAdminCrear, db: DB, sesion: SesionSuper, request: R
 
 
 def _usuario_out(u: SuperAdmin) -> SuperAdminOut:
-    return SuperAdminOut(id=u.id, nombre=u.nombre, email=u.email, rol=u.rol, acceso_activo=u.password_hash is not None, creado_en=u.creado_en)
+    db = object_session(u)
+    return SuperAdminOut(
+        id=u.id, nombre=u.nombre, email=u.email, rol=u.rol, acceso_activo=u.password_hash is not None,
+        dos_pasos=bool(db and dos_pasos.activa(db, f"superadmin:{u.id}")), creado_en=u.creado_en,
+    )
 
 
 def _invitar_equipo(tareas: BackgroundTasks, u: SuperAdmin) -> None:
@@ -403,6 +430,20 @@ def reenviar_invitacion_equipo(usuario_id: str, db: DB, _: SesionSuper, tareas: 
     if not usuario:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuario no encontrado")
     _invitar_equipo(tareas, usuario)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete("/admin/usuarios/{usuario_id}/dos-pasos", status_code=status.HTTP_204_NO_CONTENT)
+def quitar_dos_pasos_equipo(usuario_id: str, db: DB, sesion: SesionSuper, request: Request):
+    """A otra persona del equipo que perdió el teléfono y los códigos de respaldo (la propia se quita desde Mi cuenta)."""
+    if usuario_id == sesion.ref_id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "La tuya se quita desde Mi cuenta.")
+    usuario = db.get(SuperAdmin, usuario_id)
+    if not usuario:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuario no encontrado")
+    _quitar_dos_pasos(db, f"superadmin:{usuario.id}")
+    registrar_actividad(db, sesion, "equipo.2fa_quitada", f"Quitó la verificación en dos pasos de {usuario.nombre}", entidad="superadmin", entidad_id=usuario.id, request=request)
+    db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -475,8 +516,17 @@ def visitantes(
         base = base.where(filtro)
     # Ver la lista no se registra (llenaba el registro); sí queda cada ficha de visitante que se abre.
     filas = db.execute(recortar(base.order_by(Visitante.creado_en.desc(), Visitante.id), pagina, por_pagina)).all()
+    # Los nombres de sus ferias, con una sola consulta para toda la página.
+    nombres: dict[str, list[str]] = defaultdict(list)
+    ids = [v.id for v, _ in filas]
+    if ids:
+        for vid, nombre in db.execute(
+            select(Inscripcion.visitante_id, Feria.nombre).join(Feria, Feria.id == Inscripcion.feria_id)
+            .where(Inscripcion.visitante_id.in_(ids)).order_by(Feria.fecha_inicio.desc())
+        ).all():
+            nombres[vid].append(nombre)
     return PaginaVisitantesAdmin(
-        items=[VisitanteAdminFila.model_validate(v).model_copy(update={"ferias": n}) for v, n in filas],
+        items=[VisitanteAdminFila.model_validate(v).model_copy(update={"ferias": n, "ferias_nombres": nombres[v.id]}) for v, n in filas],
         total=total(db, base),
         pagina=pagina,
         por_pagina=por_pagina,

@@ -28,8 +28,6 @@ from ..schemas import (
     ComprobanteOut,
     ConfirmarPago,
     MetodosPagoOut,
-    PagoDemo,
-    PagoDemoOut,
     ResultadoPago,
     DatosTransferencia,
     EstadoSolicitud,
@@ -92,20 +90,7 @@ def _pendiente(db: Session, solicitud_id: str) -> SolicitudPlan:
 def metodos_pago(db: DB):
     """Qué formas de pago están activas: transferencia (con datos bancarios) y tarjeta (PayPhone configurado)."""
     d = _datos_transferencia(db)
-    return MetodosPagoOut(transferencia=bool(d.banco and d.numero_cuenta), tarjeta=payphone.configurado(), demo=payphone.demo())
-
-
-@router.post("/pagos/demo/pagar", response_model=PagoDemoOut)
-def pagar_demo(data: PagoDemo, db: DB):
-    """Solo en modo demostración: simula el pago en la cajita y devuelve lo que PayPhone pondría en la URL de respuesta.
-    Después el frontend sigue el flujo real (`/contratar/resultado` → `POST /pagos/payphone/confirmar`)."""
-    if not payphone.demo():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No disponible.")
-    s = db.get(SolicitudPlan, data.client_transaction_id)
-    if not s or s.metodo_pago != "tarjeta" or s.estado != "pago_pendiente":
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No encontramos ese pago pendiente.")
-    pid = payphone.pagar_demo(s.id, float(s.monto), data.aprobado, data.marca, data.ultimos)
-    return PagoDemoOut(id=pid, client_transaction_id=s.id)
+    return MetodosPagoOut(transferencia=bool(d.banco and d.numero_cuenta), tarjeta=payphone.configurado())
 
 
 @router.post("/pagos/payphone/confirmar", response_model=ResultadoPago)
@@ -139,8 +124,8 @@ def confirmar_payphone(data: ConfirmarPago, db: DB, tareas: BackgroundTasks):
     s.tarjeta = " ".join(x for x in [str(r.get("cardBrand") or ""), f"**** {r.get('lastDigits')}" if r.get("lastDigits") else ""] if x)[:60]
     s.referencia = f"PayPhone {s.transaccion_id}"[:100]
     aprobado = r.get("statusCode") == 3 or r.get("transactionStatus") == "Approved"
-    monto_ok = r.get("amount") in (None, payphone.centavos(s.monto))
-    if not aprobado or not monto_ok or r.get("clientTransactionId", s.id) != s.id:
+    monto_ok = r.get("amount") == payphone.centavos(s.monto)
+    if not aprobado or not monto_ok or str(r.get("clientTransactionId")) != s.id:
         s.estado = "rechazada"
         s.motivo_rechazo = (
             "El pago fue cancelado o rechazado por la tarjeta." if not aprobado else "El monto pagado no coincide con el del plan; revisaremos tu caso."

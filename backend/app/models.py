@@ -233,6 +233,8 @@ class Lead(Base):
     nota: Mapped[str] = mapped_column(Text)
     # Quién escaneó al visitante: el vendedor, o la empresa / el organizador si fue su cuenta principal.
     registrado_por: Mapped[str | None] = mapped_column(String(150))
+    # El vendedor que lo registró (NULL si fue la cuenta principal de la empresa). Cada vendedor ve solo los suyos.
+    usuario_id: Mapped[str | None] = mapped_column(String(40), index=True)
     creado_en: Mapped[datetime] = mapped_column(Fecha, default=ahora)
     actualizado_en: Mapped[datetime] = mapped_column(Fecha, default=ahora, index=True)
 
@@ -400,3 +402,32 @@ class AceptacionPolitica(Base):
 
 # Para EmpresaOut: si la empresa ya activó su acceso.
 Empresa.acceso_activo = property(_acceso_activo)  # type: ignore[attr-defined]
+
+
+class DosPasos(Base):
+    """Verificación en dos pasos (código de 6 dígitos de una app autenticadora, TOTP) de una cuenta con contraseña.
+
+    `cuenta` es la misma clave que usan las sesiones («organizador:<id>», «superadmin:<id>», «empresa:<id>»,
+    «vendedor:<id>»). Mientras `activo_en` está vacío, el secreto es uno recién generado que aún no se confirmó."""
+
+    __tablename__ = "dos_pasos"
+
+    cuenta: Mapped[str] = mapped_column(String(80), primary_key=True)
+    secreto: Mapped[str] = mapped_column(TextoCifrado)
+    activo_en: Mapped[datetime | None] = mapped_column(Fecha)
+    # Último intervalo de 30 s usado: el mismo código no sirve dos veces (si alguien lo ve por encima del hombro).
+    ultimo_paso: Mapped[int] = mapped_column(Integer, default=0)
+    # Resúmenes (sha256) de los códigos de respaldo que quedan; cada uno sirve una vez.
+    respaldo: Mapped[list] = mapped_column(JSON, default=list)
+
+
+def _dos_pasos_empresa(self) -> bool:
+    """La cuenta principal de la empresa tiene la verificación en dos pasos activa (lo ve su organizador)."""
+    from sqlalchemy.orm import object_session
+
+    db = object_session(self)
+    fila = db.get(DosPasos, f"empresa:{self.id}") if db else None
+    return bool(fila and fila.activo_en)
+
+
+Empresa.dos_pasos = property(_dos_pasos_empresa)  # type: ignore[attr-defined]

@@ -163,6 +163,9 @@ class MiCuentaOut(CamelModel):
     # Desde cuándo está abierta esta sesión y cuántas más tiene abiertas en otros equipos.
     sesion_desde: datetime | None = None
     otras_sesiones: int = 0
+    # Verificación en dos pasos activa y cuántos códigos de respaldo le quedan.
+    dos_pasos: bool = False
+    respaldos_restantes: int = 0
 
 
 class LoginPassword(CamelModel):
@@ -214,6 +217,40 @@ class CambiarCorreo(CamelModel):
 class TokenOut(CamelModel):
     token: str
     session: Sesion
+
+
+class DesafioDosPasos(CamelModel):
+    """La contraseña es correcta, pero la cuenta tiene verificación en dos pasos: falta el código de la app."""
+
+    requiere_dos_pasos: Literal[True] = True
+    desafio: str
+
+
+class LoginDosPasos(CamelModel):
+    desafio: str = Field(max_length=2000)
+    # 6 dígitos de la app o un código de respaldo (XXXX-XXXX).
+    codigo: str = Field(min_length=6, max_length=12)
+
+
+class DosPasosIniciado(CamelModel):
+    """Para configurar la app: el QR (`uri`) o el secreto para escribirlo a mano."""
+
+    secreto: str
+    uri: str
+
+
+class CodigoDosPasos(CamelModel):
+    codigo: str = Field(min_length=6, max_length=12)
+
+
+class ConfirmarConPassword(CamelModel):
+    password: str = Field(max_length=72)
+
+
+class CodigosRespaldo(CamelModel):
+    """Se muestran una sola vez."""
+
+    codigos: list[str]
 
 
 # ---------- Ferias ----------
@@ -471,6 +508,7 @@ class EmpresaOut(EmpresaBase):
     creado_en: Fecha
     # Ya creó su contraseña con el enlace de invitación (si no, el organizador puede reenviarlo).
     acceso_activo: bool = False
+    dos_pasos: bool = False
 
 
 class ExportacionRegistrar(CamelModel):
@@ -627,6 +665,52 @@ class AsistenciaOut(CamelModel):
     asistio_en: Fecha
     # true si ya había entrado antes: asistioEn es la hora de esa primera entrada.
     ya_registrada: bool
+
+
+# ---------- Sin conexión (el wifi de la feria se cayó) ----------
+
+
+class InscritoAcceso(CamelModel):
+    """Lista que la puerta descarga para validar tarjetas sin internet: solo lo necesario para reconocer a la persona."""
+
+    codigo: str
+    nombre: str
+    empresa: str | None = None
+    asistio_en: Fecha | None = None
+
+
+class EntradaSinConexion(CamelModel):
+    codigo: str = Field(min_length=1, max_length=150)
+    # Hora real en que se escaneó (en el teléfono), no la de cuando volvió la conexión.
+    en: datetime
+
+
+class LoteEntradas(CamelModel):
+    entradas: list[EntradaSinConexion] = Field(max_length=2000)
+
+
+class LoteEntradasOut(CamelModel):
+    registradas: int
+    ya_registradas: int
+    no_encontradas: list[str]
+
+
+class LeadSinConexion(CamelModel):
+    codigo: str = Field(min_length=1, max_length=150)
+    calificacion: Calificacion
+    nota: str = Field(default="", max_length=2000)
+    en: datetime
+
+
+class LoteLeads(CamelModel):
+    leads: list[LeadSinConexion] = Field(max_length=500)
+
+
+class ResultadoLeadSinConexion(CamelModel):
+    codigo: str
+    ok: bool
+    nombre: str | None = None
+    error: str | None = None
 
 
 # ---------- Leads ----------
@@ -925,6 +1009,7 @@ class OrganizadorOut(CamelModel):
 class OrganizadorAdminOut(OrganizadorOut):
     notas: str = ""
     uso: UsoPlan
+    dos_pasos: bool = False
 
     @field_validator("notas", mode="before")
     @classmethod
@@ -970,6 +1055,7 @@ class SuperAdminOut(CamelModel):
     rol: RolEquipo = "total"
     # Ya creó su contraseña con el enlace de invitación.
     acceso_activo: bool = True
+    dos_pasos: bool = False
     creado_en: Fecha
 
 
@@ -1037,8 +1123,6 @@ class SolicitudCreadaOut(CamelModel):
 class MetodosPagoOut(CamelModel):
     transferencia: bool
     tarjeta: bool
-    # La tarjeta funciona en modo demostración (sin PayPhone real).
-    demo: bool = False
 
 
 class ConfirmarPago(CamelModel):
@@ -1046,20 +1130,6 @@ class ConfirmarPago(CamelModel):
 
     id: int
     client_transaction_id: str = Field(min_length=1, max_length=50)
-
-
-class PagoDemo(CamelModel):
-    """Modo demostración: lo que «enviaría» la cajita de prueba (solo los últimos dígitos, nunca la tarjeta)."""
-
-    client_transaction_id: str = Field(min_length=1, max_length=50)
-    aprobado: bool = True
-    marca: str = Field(default="Visa", max_length=20)
-    ultimos: str = Field(default="4242", pattern=r"^\d{4}$")
-
-
-class PagoDemoOut(CamelModel):
-    id: int
-    client_transaction_id: str
 
 
 class ResultadoPago(CamelModel):
@@ -1201,6 +1271,8 @@ class FeriaAdminOut(FeriaOut):
 
 class VisitanteAdminFila(VisitanteOut):
     ferias: int = 0
+    # Nombres de esas ferias (para verlas en la lista y agrupar por feria).
+    ferias_nombres: list[str] = []
 
 
 class PaginaVisitantesAdmin(CamelModel):

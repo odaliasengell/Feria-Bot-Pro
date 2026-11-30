@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timezone
 from typing import Annotated
 
 from urllib.parse import quote
@@ -13,6 +13,8 @@ from ..exportar import MIME_XLSX, generar_xlsx, nombre_archivo
 from ..models import CALIFICACIONES, Empresa, Feria, Inscripcion, Lead, Visitante
 from ..paginacion import BuscarParam, PaginaParam, PorPaginaParam, coincide, recortar, total
 from ..schemas import (
+    LoteLeads,
+    ResultadoLeadSinConexion,
     Calificacion,
     EmpresaOpcion,
     EstadoLead,
@@ -58,6 +60,9 @@ def consulta_leads(
         q = q.where(Lead.empresa_id == empresa_id)
     if visitante_id:
         q = q.where(Lead.visitante_id == visitante_id)
+    if sesion.role == "empresa" and sesion.usuario_id:
+        # Un vendedor ve (y exporta) solo los contactos que registró él; la cuenta principal ve todos los de la empresa.
+        q = q.where(Lead.usuario_id == sesion.usuario_id)
     if feria_id:
         q = q.where(Lead.empresa_id.in_(select(Empresa.id).where(Empresa.feria_id == feria_id)))
     return q
@@ -232,7 +237,7 @@ def cambiar_estado(
     """Seguimiento del contacto: nuevo, contactado, cotizado o cerrado. Lo lleva la empresa (el organizador solo lo
     ve): es su gestión comercial."""
     lead = db.get(Lead, lead_id)
-    if not lead:
+    if not lead or (sesion.usuario_id and lead.usuario_id != sesion.usuario_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Lead no encontrado")
     solo_propio(sesion, "empresa", lead.empresa_id)
     if lead.estado != data.estado:
@@ -257,6 +262,41 @@ def obtener(
     return lead
 
 
+@router.post("/sin-conexion", response_model=list[ResultadoLeadSinConexion])
+def guardar_sin_conexion(data: LoteLeads, db: DB, sesion: Annotated[Sesion, Depends(requiere("empresa"))]):
+    """Contactos que la empresa guardó en el teléfono sin internet (solo con el código de la tarjeta). Al volver la
+    conexión se envían todos juntos; cada uno responde si quedó guardado o por qué no (p. ej. no está inscrito)."""
+    from .visitantes import buscar_por_codigo_o_email
+
+    empresa = empresa_de(db, sesion.ref_id or "", sesion)
+    feria = empresa.feria
+    t = ahora()
+    resultados = []
+    for item in data.leads:
+        v = buscar_por_codigo_o_email(db, item.codigo)
+        ins = db.scalar(select(Inscripcion).where(Inscripcion.feria_id == feria.id, Inscripcion.visitante_id == v.id)) if v else None
+        if not v or not ins:
+            resultados.append(ResultadoLeadSinConexion(codigo=item.codigo, ok=False, error="No está inscrito en esta feria."))
+            continue
+        en = item.en.astimezone(timezone.utc).replace(tzinfo=None) if item.en.tzinfo else item.en
+        en = min(en, t)
+        lead = db.scalar(select(Lead).where(Lead.empresa_id == empresa.id, Lead.visitante_id == v.id))
+        if lead:
+            # Si alguien lo editó después en el panel, manda lo más reciente.
+            if lead.actualizado_en is None or lead.actualizado_en < en:
+                lead.calificacion, lead.nota, lead.actualizado_en = item.calificacion, item.nota or lead.nota, en
+        else:
+            db.add(Lead(
+                id=uid("lead-"), empresa_id=empresa.id, visitante_id=v.id, calificacion=item.calificacion, nota=item.nota,
+                registrado_por=sesion.usuario_nombre or empresa.nombre, usuario_id=sesion.usuario_id, creado_en=en, actualizado_en=en,
+            ))
+            if ins.asistio_en is None and feria.fecha_inicio <= en.date() <= feria.fecha_fin:
+                ins.asistio_en = en
+        resultados.append(ResultadoLeadSinConexion(codigo=item.codigo, ok=True, nombre=v.nombre))
+    db.commit()
+    return resultados
+
+
 @router.put("", response_model=LeadDetalleOut)
 def guardar(
     data: LeadGuardar,
@@ -279,7 +319,9 @@ def guardar(
     else:
         # Quien lo escanea primero: el vendedor, o la empresa si fue su cuenta principal.
         registrado_por = sesion.usuario_nombre or empresa.nombre
-        lead = Lead(id=uid("lead-"), **data.model_dump(), registrado_por=registrado_por, creado_en=t, actualizado_en=t)
+        lead = Lead(
+            id=uid("lead-"), **data.model_dump(), registrado_por=registrado_por, usuario_id=sesion.usuario_id, creado_en=t, actualizado_en=t
+        )
         db.add(lead)
         # Escanearlo en un stand durante la feria prueba que vino: si en la puerta no se registró su entrada, queda
         # registrada ahora (si no, los reportes dirían que «no asistió» alguien con contactos en los stands).

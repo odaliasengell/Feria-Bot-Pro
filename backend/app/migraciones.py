@@ -95,6 +95,20 @@ def _agregar_registrado_por(engine: Engine) -> None:
             conn.execute(text("ALTER TABLE leads ADD COLUMN registrado_por VARCHAR(150) NULL AFTER nota"))
 
 
+def _agregar_vendedor_lead(engine: Engine) -> None:
+    """Qué vendedor registró cada lead. Los que ya existían se asignan por el nombre guardado en registrado_por."""
+    columnas = {c["name"] for c in inspect(engine).get_columns("leads")}
+    if "usuario_id" in columnas:
+        return
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE leads ADD COLUMN usuario_id VARCHAR(40) NULL AFTER registrado_por"))
+        conn.execute(text("CREATE INDEX ix_leads_usuario_id ON leads (usuario_id)"))
+        conn.execute(text(
+            "UPDATE leads l JOIN usuarios_empresa u ON u.empresa_id = l.empresa_id AND u.nombre = l.registrado_por "
+            "SET l.usuario_id = u.id"
+        ))
+
+
 def _agregar_estado_lead(engine: Engine) -> None:
     """Seguimiento del lead (nuevo, contactado, cotizado, cerrado); los existentes quedan en «nuevo»."""
     columnas = {c["name"] for c in inspect(engine).get_columns("leads")}
@@ -365,3 +379,4 @@ def migrar(engine: Engine) -> None:
     _agregar_rubro_feria(engine)
     _invitaciones_y_roles(engine)
     _seguimiento_mensajes(engine)
+    _agregar_vendedor_lead(engine)

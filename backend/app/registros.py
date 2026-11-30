@@ -104,3 +104,31 @@ def registrar_aceptacion(
             creado_en=ahora(),
         )
     )
+
+
+# Nombres legibles de los campos que se editan (para describir el cambio en el registro).
+CAMPOS = {
+    "nombre": "nombre", "descripcion": "descripción", "lugar": "lugar", "rubro": "rubro", "fecha_inicio": "inicio",
+    "fecha_fin": "fin", "aforo": "aforo", "portada": "portada", "portada_alt": "texto de la portada",
+    "inscripciones_abiertas": "inscripciones", "stand": "stand", "ruc": "RUC", "email": "correo de acceso",
+    "email_contacto": "correo de contacto", "contacto_nombre": "contacto", "telefono": "teléfono", "sitio_web": "sitio web",
+    "servicios": "servicios", "fotos": "fotos", "logo": "logo", "direccion": "dirección", "ciudad": "ciudad",
+}
+# Campos cortos: se registra el valor anterior y el nuevo. Del resto (textos largos, imágenes) solo que cambió.
+_CON_VALOR = {"nombre", "lugar", "rubro", "fecha_inicio", "fecha_fin", "aforo", "inscripciones_abiertas", "stand", "ruc", "email", "ciudad"}
+
+
+def describir_cambios(antes: dict, despues: dict) -> str:
+    """«stand: A-01 → B-02, descripción» con los campos que de verdad cambiaron."""
+    partes = []
+    for campo, nuevo in despues.items():
+        viejo = antes.get(campo)
+        if viejo == nuevo:
+            continue
+        nombre = CAMPOS.get(campo, campo)
+        if campo in _CON_VALOR:
+            fmt = lambda v: "sin valor" if v in (None, "") else ("abiertas" if v is True else "cerradas" if v is False else str(v))
+            partes.append(f"{nombre}: {fmt(viejo)} → {fmt(nuevo)}")
+        else:
+            partes.append(nombre)
+    return ", ".join(partes) or "sin cambios"

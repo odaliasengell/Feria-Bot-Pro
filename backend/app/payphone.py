@@ -26,33 +26,19 @@ class PayPhoneError(Exception):
 
 
 def configurado() -> bool:
-    return demo() or bool(settings.payphone_token and settings.payphone_store_id)
+    return bool(settings.payphone_token and settings.payphone_store_id)
 
 
-def demo() -> bool:
-    """Modo demostración: activo con PAYPHONE_DEMO=true y sin credenciales reales (las reales siempre mandan)."""
-    return settings.payphone_demo and not (settings.payphone_token and settings.payphone_store_id)
-
-
-# Pagos simulados del modo demostración: clientTransactionId → respuesta que daría PayPhone al confirmar.
-_PAGOS_DEMO: dict[str, dict] = {}
-
-
-def pagar_demo(client_tx_id: str, monto: float, aprobado: bool, marca: str, ultimos: str) -> int:
-    """Simula que el cliente pagó en la cajita; devuelve el `id` que PayPhone pondría en la URL de respuesta."""
-    pid = 900000 + len(_PAGOS_DEMO) + 1
-    _PAGOS_DEMO[client_tx_id] = {
-        "id": pid,
-        "statusCode": 3 if aprobado else 2,
-        "transactionStatus": "Approved" if aprobado else "Canceled",
-        "transactionId": pid,
-        "clientTransactionId": client_tx_id,
-        "amount": centavos(monto),
-        "authorizationCode": f"DEMO{pid % 100000:05d}" if aprobado else None,
-        "cardBrand": marca,
-        "lastDigits": ultimos,
-    }
-    return pid
+def revisar_configuracion() -> str | None:
+    """Avisos al arrancar: la cajita solo funciona en el dominio registrado en Payphone Developer y, en producción,
+    con https; la URL de respuesta de la aplicación debe ser FRONTEND_URL/contratar/resultado."""
+    if not configurado():
+        if settings.payphone_token or settings.payphone_store_id:
+            return "PayPhone: falta PAYPHONE_TOKEN o PAYPHONE_STORE_ID. El pago con tarjeta queda desactivado."
+        return None
+    if settings.es_produccion and not settings.frontend_url.startswith("https://"):
+        return f"PayPhone: FRONTEND_URL ({settings.frontend_url}) no usa https; la Cajita de Pagos no funcionará."
+    return None
 
 
 def centavos(monto: float) -> int:
@@ -63,8 +49,6 @@ def config_cajita(*, monto: float, client_tx_id: str, referencia: str, email: st
     """Opciones de `new PPaymentButtonBox({...})`. Todo el monto va como `amountWithoutTax` (sin desglose de IVA).
     El token viaja al navegador: así lo exige la cajita, y solo funciona desde el dominio registrado."""
     total = centavos(monto)
-    if demo():
-        return {"demo": True, "clientTransactionId": client_tx_id, "amount": total, "reference": referencia[:100], "email": email}
     return {
         "token": settings.payphone_token,
         "storeId": settings.payphone_store_id,
@@ -83,11 +67,6 @@ def config_cajita(*, monto: float, client_tx_id: str, referencia: str, email: st
 def confirmar(payphone_id: int, client_tx_id: str) -> dict:
     """Respuesta de PayPhone: statusCode (3 aprobada, 2 cancelada), transactionStatus, transactionId, amount (centavos),
     authorizationCode, cardBrand, lastDigits, clientTransactionId…"""
-    if demo():
-        pago = _PAGOS_DEMO.get(client_tx_id)
-        if not pago or pago["id"] != int(payphone_id):
-            raise PayPhoneError("Pago de demostración no encontrado.")
-        return dict(pago)
     req = urllib.request.Request(
         settings.payphone_confirm_url,
         method="POST",

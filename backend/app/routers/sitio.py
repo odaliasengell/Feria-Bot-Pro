@@ -59,6 +59,8 @@ def sitemap(db: DB):
     for ruta, frecuencia, prioridad in PAGINAS:
         url(ruta, frecuencia, prioridad)
     for f in db.scalars(select(Feria).order_by(Feria.fecha_inicio.desc())):
+        if f.organizador is not None and not f.organizador.activo:
+            continue
         vigente = f.estado != "finalizada"
         url(f"/ferias/{f.id}", "daily" if vigente else "yearly", "0.8" if vigente else "0.4", f.creado_en.date().isoformat())
     for e in db.scalars(select(Empresa).order_by(Empresa.nombre)):
