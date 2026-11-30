@@ -11,7 +11,8 @@ import { codigoOculto, fechaHora, normalizar, rangoFechas } from '../../lib/util
 import { paginaDe, useDebounce, usePaginado } from '../../lib/usePaginado';
 import { Alert, Avatar, EmptyState, Loader, Modal, PageHeader } from '../../components/ui';
 import Paginacion from '../../components/Paginacion';
-import PortadaFeria from '../../components/PortadaFeria';
+import PanelLateral, { DatoPanel } from '../../components/PanelLateral';
+import ListaVistas, { CeldaPrincipal, Etiquetas, SelectorVista, useVista } from '../../components/ListaVistas';
 import { FormFeria } from '../organizador/OrgFerias';
 
 /** Todas las ferias de todos los organizadores: editar, eliminar y ver sus participantes. Todo queda registrado. */
@@ -23,7 +24,8 @@ export default function AdminFerias() {
   const organizador = params.get('organizador') ?? '';
   const { pagina, setPagina, porPagina, setPorPagina } = usePaginado([q, estado, organizador], 10);
   const [editando, setEditando] = useState<Feria | null>(null);
-  const [participantes, setParticipantes] = useState<FeriaAdmin | null>(null);
+  const [viendo, setViendo] = useState<FeriaAdmin | null>(null);
+  const [vista, setVista] = useVista('admin-ferias', true);
   const toast = useToast();
   const confirmar = useConfirmar();
 
@@ -74,6 +76,7 @@ export default function AdminFerias() {
     try {
       await feriasApi.eliminar(f.id);
       toast.exito(`«${f.nombre}» eliminada.`);
+      setViendo(null);
       recargar();
     } catch (err) {
       toast.error(mensajeError(err, 'No se pudo eliminar la feria.'));
@@ -88,8 +91,8 @@ export default function AdminFerias() {
       ) : error ? (
         <Alert>{error}</Alert>
       ) : (
-        <>
-          <div className="toolbar toolbar-suelta">
+        <div className="table-card">
+          <div className="toolbar">
             <div className="search">
               <Search size={17} />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por feria, lugar u organizador…" aria-label="Buscar ferias" />
@@ -117,6 +120,7 @@ export default function AdminFerias() {
                 </option>
               ))}
             </select>
+            <SelectorVista vista={vista} onCambiar={setVista} grupo={{ etiqueta: 'Por organizador', icono: Briefcase }} />
           </div>
 
           {filtradas.length === 0 ? (
@@ -124,55 +128,92 @@ export default function AdminFerias() {
               Prueba con otra búsqueda o filtro.
             </EmptyState>
           ) : (
-            <ul className="ferias-lista">
-              {paginaDe(filtradas, pagina, porPagina).map((f) => (
-                <li key={f.id} className="feria-fila af-fila-admin">
-                  <PortadaFeria nombre={f.nombre} rubro={f.rubro} portada={null} variante="mini" className="feria-fila-mini" />
-                  <div className="feria-fila-info">
-                    <div className="feria-fila-titulo">
-                      <strong title={f.nombre}>{f.nombre}</strong>
-                    </div>
-                    <span className="feria-fila-estado">
-                      <span className={`badge tone-${ESTADO_FERIA[f.estado].tone}`}>{ESTADO_FERIA[f.estado].label}</span>
-                      {!f.abierta && f.estado !== 'finalizada' && <span className="badge tone-gray">Inscripciones cerradas</span>}
-                      {f.llena && <span className="badge tone-orange">Llena</span>}
+            <ListaVistas
+              vista={vista}
+              items={paginaDe(filtradas, pagina, porPagina)}
+              id={(f) => f.id}
+              abiertoId={viendo?.id}
+              onAbrir={setViendo}
+              etiqueta={(f) => `Ver detalle de ${f.nombre}`}
+              columnas={[
+                {
+                  titulo: 'Feria',
+                  celda: (f) => (
+                    <CeldaPrincipal
+                      avatar={<Avatar nombre={f.nombre} size={36} square />}
+                      titulo={f.nombre}
+                      detalle={`${rangoFechas(f.fechaInicio, f.fechaFin)}${f.lugar ? ` · ${f.lugar}` : ''}`}
+                    />
+                  ),
+                },
+                { titulo: 'Estado', celda: (f) => <EstadoFeriaBadges f={f} />, clase: 'nowrap' },
+                { titulo: 'Organizador', celda: (f) => <span className="small nowrap">{f.organizadorNombre}</span>, secundaria: true },
+                {
+                  titulo: 'Participantes',
+                  celda: (f) => (
+                    <span className="lv-cifras">
+                      <span title="Empresas">
+                        <Building2 size={14} /> {f.totalEmpresas}
+                      </span>
+                      <span title="Visitantes inscritos">
+                        <Users size={14} /> {f.totalVisitantes}
+                      </span>
                     </span>
-                    <span className="muted small feria-fila-meta" title={f.lugar || undefined}>
-                      <span className="feria-fila-fechas">{rangoFechas(f.fechaInicio, f.fechaFin)}</span>
-                      {f.lugar && <span className="feria-fila-lugar">· {f.lugar}</span>}
-                    </span>
-                    <span className="small feria-fila-meta">
-                      <Briefcase size={13} /> <span className="feria-fila-lugar">{f.organizadorNombre}</span>
-                    </span>
-                  </div>
-                  <div className="feria-fila-cifras">
-                    <span title="Empresas">
-                      <Building2 size={14} /> <b>{f.totalEmpresas}</b>
-                    </span>
-                    <span title="Visitantes inscritos">
-                      <Users size={14} /> <b>{f.totalVisitantes}</b>
-                    </span>
-                  </div>
-                  <div className="feria-fila-acciones">
-                    <button className="btn btn-outline btn-sm" onClick={() => setParticipantes(f)}>
-                      Participantes
-                    </button>
-                    <button className="icon-btn" onClick={() => abrirEdicion(f)} title="Editar" aria-label={`Editar ${f.nombre}`}>
-                      <Pencil size={16} />
-                    </button>
-                    <Link className="icon-btn" to={`/ferias/${encodeURIComponent(f.id)}`} target="_blank" title="Ver página pública" aria-label="Ver página pública">
-                      <ExternalLink size={16} />
-                    </Link>
-                    <button className="icon-btn danger" onClick={() => eliminar(f)} title="Eliminar" aria-label={`Eliminar ${f.nombre}`}>
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
+                  ),
+                  secundaria: true,
+                },
+              ]}
+              tarjeta={(f) => ({
+                avatar: <Avatar nombre={f.nombre} size={40} square />,
+                estado: <span className={`badge tone-${ESTADO_FERIA[f.estado].tone}`}>{ESTADO_FERIA[f.estado].label}</span>,
+                titulo: f.nombre,
+                subtitulo: `${rangoFechas(f.fechaInicio, f.fechaFin)}${f.lugar ? ` · ${f.lugar}` : ''}`,
+                etiquetas: <Etiquetas items={[f.organizadorNombre]} />,
+                pie: `${f.totalEmpresas} empresas · ${f.totalVisitantes} visitantes`,
+              })}
+              grupo={{ etiqueta: 'Por organizador', de: (f) => f.organizadorNombre }}
+            />
           )}
-          <Paginacion pagina={pagina} porPagina={porPagina} total={filtradas.length} onPagina={setPagina} onPorPagina={setPorPagina} opciones={[10, 25, 50]} etiqueta="ferias" />
-        </>
+          <div className="table-foot muted small">
+            <span>
+              {filtradas.length} {filtradas.length === 1 ? 'feria' : 'ferias'}
+            </span>
+            <Paginacion pagina={pagina} porPagina={porPagina} total={filtradas.length} onPagina={setPagina} onPorPagina={setPorPagina} opciones={[10, 25, 50]} etiqueta="ferias" />
+          </div>
+        </div>
+      )}
+
+      {viendo && (
+        <PanelLateral
+          open
+          onClose={() => setViendo(null)}
+          titulo={viendo.nombre}
+          subtitulo={<EstadoFeriaBadges f={viendo} />}
+          pie={
+            <div className="panel-pie-acciones">
+              <button className="btn btn-primary" onClick={() => abrirEdicion(viendo)}>
+                <Pencil size={15} /> Editar
+              </button>
+              <Link className="btn btn-outline" to={`/ferias/${encodeURIComponent(viendo.id)}`} target="_blank">
+                <ExternalLink size={15} /> Página pública
+              </Link>
+              <button className="icon-btn danger" onClick={() => eliminar(viendo)} title="Eliminar" aria-label={`Eliminar ${viendo.nombre}`}>
+                <Trash2 size={16} />
+              </button>
+            </div>
+          }
+        >
+          <DatoPanel etiqueta="Organizador">{viendo.organizadorNombre}</DatoPanel>
+          <DatoPanel etiqueta="Fechas">{rangoFechas(viendo.fechaInicio, viendo.fechaFin)}</DatoPanel>
+          <DatoPanel etiqueta="Lugar">{viendo.lugar || '—'}</DatoPanel>
+          <DatoPanel etiqueta="Participantes">
+            {viendo.totalEmpresas} empresas · {viendo.totalVisitantes} visitantes
+          </DatoPanel>
+          <div className="panel-seccion">
+            <span className="panel-seccion-titulo">Participantes</span>
+            <Participantes key={viendo.id} feria={viendo} />
+          </div>
+        </PanelLateral>
       )}
 
       <Modal open={editando !== null} onClose={() => setEditando(null)} title="Editar feria" className="modal-feria">
@@ -191,10 +232,17 @@ export default function AdminFerias() {
         )}
       </Modal>
 
-      <Modal open={participantes !== null} onClose={() => setParticipantes(null)} title={participantes ? `Participantes · ${participantes.nombre}` : ''} wide>
-        {participantes && <Participantes feria={participantes} />}
-      </Modal>
     </>
+  );
+}
+
+function EstadoFeriaBadges({ f }: { f: FeriaAdmin }) {
+  return (
+    <span className="lv-etiquetas">
+      <span className={`badge tone-${ESTADO_FERIA[f.estado].tone}`}>{ESTADO_FERIA[f.estado].label}</span>
+      {!f.abierta && f.estado !== 'finalizada' && <span className="badge tone-gray">Inscripciones cerradas</span>}
+      {f.llena && <span className="badge tone-orange">Llena</span>}
+    </span>
   );
 }
 

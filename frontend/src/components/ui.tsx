@@ -88,11 +88,12 @@ export function Avatar({ nombre, src, size = 40, square = false }: { nombre: str
   );
 }
 
-export function EmptyState({ icon, title, children }: { icon: ReactNode; title: string; children?: ReactNode }) {
+/** `encabezado`: nivel del título (h1 cuando el estado vacío es todo el contenido de la página, p. ej. «no existe»). */
+export function EmptyState({ icon, title, children, encabezado: H = 'h3' }: { icon: ReactNode; title: string; children?: ReactNode; encabezado?: 'h1' | 'h2' | 'h3' }) {
   return (
     <div className="empty">
       <div className="empty-icon">{icon}</div>
-      <h3>{title}</h3>
+      <H className="empty-titulo">{title}</H>
       {children && <div className="empty-body">{children}</div>}
     </div>
   );

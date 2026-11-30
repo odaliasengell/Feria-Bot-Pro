@@ -255,7 +255,7 @@ function FilaHistorial({
                           )}
                         </div>
                       </div>
-                      <Link to={`/ficha/${l.empresa.id}`} className="btn btn-ghost btn-sm">
+                      <Link to={`/visitante/empresa/${l.empresa.id}`} className="btn btn-ghost btn-sm">
                         Ficha
                       </Link>
                     </li>
@@ -270,7 +270,7 @@ function FilaHistorial({
               <div className="vf-chips">
                 {vistas.map((v) =>
                   v.empresa ? (
-                    <Link key={v.id} to={`/ficha/${v.empresa.id}`} className="vf-chip">
+                    <Link key={v.id} to={`/visitante/empresa/${v.empresa.id}`} className="vf-chip">
                       <Avatar nombre={v.empresa.nombre} src={v.empresa.logo} size={22} square /> {v.empresa.nombre}
                     </Link>
                   ) : null,

@@ -76,7 +76,7 @@ export default function ActivarCuenta() {
         <small>Solo tú conocerás esta contraseña. Nadie más la ve, tampoco el equipo de FeriaBot Pro.</small>
       </div>
 
-      <div className="auth-main">
+      <main className="auth-main">
         <h1>
           <KeyRound size={26} /> Crea tu contraseña
         </h1>
@@ -120,7 +120,7 @@ export default function ActivarCuenta() {
             </form>
           </>
         )}
-      </div>
+      </main>
     </div>
   );
 }

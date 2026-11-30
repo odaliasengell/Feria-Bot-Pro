@@ -120,19 +120,33 @@ export default function AppLayout({ role }: { role: Role }) {
   const toast = useToast();
   const [confirmarSalida, setConfirmarSalida] = useState(false);
   const { pathname } = useLocation();
-  /** Super Administrador: solicitudes por revisar (se actualiza al cambiar de página). */
+  /** Super Administrador: solicitudes por revisar y mensajes de Contacto sin leer (contadores del menú). */
   const [pendientes, setPendientes] = useState(0);
-  /** Mensajes de Contacto sin leer. */
   const [sinLeer, setSinLeer] = useState(0);
   useEffect(() => {
     if (role !== 'superadmin') return;
-    adminApi.solicitudesPendientes().then(setPendientes).catch(() => {});
-    const contar = () => adminApi.mensajes(1, 1).then((m) => setSinLeer(m.sinLeer)).catch(() => {});
-    contar();
-    // Leer, archivar o borrar un mensaje en «Mensajes» actualiza el contador sin cambiar de página.
-    window.addEventListener('feriabot:mensajes', contar);
-    return () => window.removeEventListener('feriabot:mensajes', contar);
-  }, [role, pathname]);
+    const solicitudes = () => adminApi.solicitudesPendientes().then(setPendientes).catch(() => {});
+    const mensajes = () => adminApi.mensajes(1, 1).then((m) => setSinLeer(m.sinLeer)).catch(() => {});
+    const todo = () => {
+      if (document.visibilityState === 'visible') {
+        solicitudes();
+        mensajes();
+      }
+    };
+    todo();
+    // Cada minuto (no en cada cambio de página) y al volver a la pestaña. Aprobar una solicitud o leer, archivar o
+    // borrar un mensaje los actualiza al instante.
+    const t = window.setInterval(todo, 60_000);
+    document.addEventListener('visibilitychange', todo);
+    window.addEventListener('feriabot:mensajes', mensajes);
+    window.addEventListener('feriabot:solicitudes', solicitudes);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener('visibilitychange', todo);
+      window.removeEventListener('feriabot:mensajes', mensajes);
+      window.removeEventListener('feriabot:solicitudes', solicitudes);
+    };
+  }, [role]);
   useEffect(() => {
     document.documentElement.classList.add('con-barra');
     return () => document.documentElement.classList.remove('con-barra');

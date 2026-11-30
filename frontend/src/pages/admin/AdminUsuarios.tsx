@@ -1,5 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { Eye, Plus, Send, ShieldCheck, Trash2 } from 'lucide-react';
+import { Eye, Plus, Send, ShieldCheck, ShieldOff, Trash2 } from 'lucide-react';
+import PanelLateral, { DatoPanel } from '../../components/PanelLateral';
+import ListaVistas, { CeldaPrincipal, SelectorVista, useVista } from '../../components/ListaVistas';
+import { useQuitarDosPasos } from '../../lib/useQuitarDosPasos';
 import type { RolEquipo, SuperAdminUsuario } from '../../types';
 import { adminApi } from '../../services/api';
 import { useAsync } from '../../lib/useAsync';
@@ -21,6 +24,9 @@ export default function AdminUsuarios() {
   const { session } = useAuth();
   const { data, cargando, error, recargar } = useAsync(() => adminApi.usuarios(), []);
   const [nuevo, setNuevo] = useState(false);
+  const [abiertoId, setAbiertoId] = useState<string | null>(null);
+  const abierto = (data ?? []).find((u) => u.id === abiertoId) ?? null;
+  const [vista, setVista] = useVista('admin-equipo', true);
   const toast = useToast();
   const confirmar = useConfirmar();
 
@@ -42,6 +48,7 @@ export default function AdminUsuarios() {
     try {
       await adminApi.eliminarUsuario(u.id);
       toast.exito(`${u.nombre} ya no tiene acceso.`);
+      setAbiertoId(null);
       recargar();
     } catch (err) {
       toast.error(mensajeError(err, 'No se pudo quitar el acceso.'));
@@ -57,6 +64,8 @@ export default function AdminUsuarios() {
       toast.error(mensajeError(err, 'No se pudo cambiar el rol.'));
     }
   }
+
+  const quitarDosPasos = useQuitarDosPasos();
 
   async function reenviar(u: SuperAdminUsuario) {
     try {
@@ -86,54 +95,111 @@ export default function AdminUsuarios() {
         <EmptyState icon={<ShieldCheck />} title="Sin usuarios" />
       ) : (
         <div className="table-card">
-          <ul className="admin-equipo">
-            {(data ?? []).map((u) => {
-              const yo = u.id === session?.refId;
-              return (
-                <li key={u.id}>
-                  <Avatar nombre={u.nombre} size={40} />
-                  <div className="grow">
-                    <strong>
-                      {u.nombre} {yo && <span className="badge tone-teal">Tú</span>}{' '}
-                      {!u.accesoActivo && (
-                        <span className="badge tone-gray" title="Todavía no creó su contraseña con el enlace">
-                          Sin activar
-                        </span>
-                      )}
-                    </strong>
-                    <span className="muted small">
-                      {u.email} · desde {haceCuanto(u.creadoEn)}
-                    </span>
-                  </div>
-                  {yo ? (
-                    <span className={`badge tone-${u.rol === 'lectura' ? 'blue' : 'gray'}`}>{ROLES[u.rol].label}</span>
-                  ) : (
-                    <>
-                      <select
-                        className="input input-sm equipo-rol"
-                        value={u.rol}
-                        onChange={(e) => cambiarRol(u, e.target.value as RolEquipo)}
-                        aria-label={`Rol de ${u.nombre}`}
-                      >
-                        {(Object.keys(ROLES) as RolEquipo[]).map((r) => (
-                          <option key={r} value={r}>
-                            {ROLES[r].label}
-                          </option>
-                        ))}
-                      </select>
-                      <button className="icon-btn" onClick={() => reenviar(u)} aria-label={`Enviar a ${u.nombre} un enlace para crear su contraseña`} title="Enviar enlace de acceso">
-                        <Send size={16} />
-                      </button>
-                      <button className="icon-btn danger" onClick={() => quitar(u)} aria-label={`Quitar a ${u.nombre}`} title="Quitar acceso">
-                        <Trash2 size={16} />
-                      </button>
-                    </>
-                  )}
-                </li>
-              );
+          <div className="toolbar">
+            <strong className="toolbar-titulo">
+              {(data ?? []).length} {(data ?? []).length === 1 ? 'persona' : 'personas'}
+            </strong>
+            <SelectorVista vista={vista} onCambiar={setVista} grupo={{ etiqueta: 'Por rol', icono: ShieldCheck }} />
+          </div>
+          <ListaVistas
+            vista={vista}
+            items={data ?? []}
+            id={(u) => u.id}
+            abiertoId={abierto?.id}
+            onAbrir={(u) => setAbiertoId(u.id)}
+            etiqueta={(u) => `Ver detalle de ${u.nombre}`}
+            columnas={[
+              {
+                titulo: 'Persona',
+                celda: (u) => (
+                  <CeldaPrincipal
+                    avatar={<Avatar nombre={u.nombre} size={32} />}
+                    titulo={u.nombre}
+                    extra={u.id === session?.refId ? <span className="badge tone-teal">Tú</span> : undefined}
+                    detalle={u.email}
+                  />
+                ),
+              },
+              { titulo: 'Rol', celda: (u) => <span className={`badge tone-${u.rol === 'lectura' ? 'blue' : 'gray'}`}>{ROLES[u.rol].label}</span>, clase: 'nowrap' },
+              { titulo: 'Acceso', celda: (u) => <EstadoAcceso u={u} />, clase: 'nowrap', secundaria: true },
+            ]}
+            tarjeta={(u) => ({
+              avatar: <Avatar nombre={u.nombre} size={40} />,
+              estado: <EstadoAcceso u={u} />,
+              titulo: (
+                <>
+                  {u.nombre} {u.id === session?.refId && <span className="badge tone-teal">Tú</span>}
+                </>
+              ),
+              subtitulo: u.email,
+              etiquetas: <span className={`badge tone-${u.rol === 'lectura' ? 'blue' : 'gray'}`}>{ROLES[u.rol].label}</span>,
+              pie: `Desde ${haceCuanto(u.creadoEn)}`,
             })}
-          </ul>
+            grupo={{ etiqueta: 'Por rol', de: (u) => ROLES[u.rol].label, orden: Object.values(ROLES).map((r) => r.label) }}
+          />
         </div>
+      )}
+
+      {abierto && (
+        <PanelLateral
+          open
+          onClose={() => setAbiertoId(null)}
+          titulo={abierto.nombre}
+          subtitulo={abierto.email}
+          pie={
+            abierto.id === session?.refId ? undefined : (
+              <div className="panel-pie-acciones">
+                <button className="btn btn-outline" onClick={() => reenviar(abierto)}>
+                  <Send size={15} /> Enviar enlace de acceso
+                </button>
+                <button className="btn btn-outline danger-text" onClick={() => quitar(abierto)}>
+                  <Trash2 size={15} /> Quitar acceso
+                </button>
+              </div>
+            )
+          }
+        >
+          <DatoPanel etiqueta="Acceso">
+            <EstadoAcceso u={abierto} />
+          </DatoPanel>
+          <DatoPanel etiqueta="En el equipo">desde {haceCuanto(abierto.creadoEn)}</DatoPanel>
+          <div className="panel-seccion">
+            <span className="panel-seccion-titulo">Rol</span>
+            {abierto.id === session?.refId ? (
+              <p className="muted small">
+                Tu rol es <b>{ROLES[abierto.rol].label}</b>. Otra persona con rol de administración puede cambiarlo.
+              </p>
+            ) : (
+              <>
+                <select className="input" value={abierto.rol} onChange={(e) => cambiarRol(abierto, e.target.value as RolEquipo)} aria-label={`Rol de ${abierto.nombre}`}>
+                  {(Object.keys(ROLES) as RolEquipo[]).map((r) => (
+                    <option key={r} value={r}>
+                      {ROLES[r].label}
+                    </option>
+                  ))}
+                </select>
+                <span className="muted small">{ROLES[abierto.rol].detalle}</span>
+              </>
+            )}
+          </div>
+          <div className="panel-seccion">
+            <span className="panel-seccion-titulo">Verificación en dos pasos</span>
+            {abierto.dosPasos ? (
+              <>
+                <span>
+                  <span className="badge tone-teal">Activa</span>
+                </span>
+                {abierto.id !== session?.refId && (
+                  <button className="btn btn-ghost btn-sm" onClick={() => quitarDosPasos(abierto.nombre, () => adminApi.quitarDosPasosUsuario(abierto.id), recargar)}>
+                    <ShieldOff size={15} /> Quitar (perdió su teléfono)
+                  </button>
+                )}
+              </>
+            ) : (
+              <span className="muted small">No la activó.</span>
+            )}
+          </div>
+        </PanelLateral>
       )}
       <p className="muted small admin-nota">
         Cada persona recibe un enlace para crear su propia contraseña y entra en <code>/ingresar?rol=superadmin</code>.
@@ -203,4 +269,14 @@ function NuevoUsuario({ onCreado }: { onCreado: (u: SuperAdminUsuario) => void }
       </button>
     </form>
   );
+}
+
+function EstadoAcceso({ u }: { u: SuperAdminUsuario }) {
+  if (!u.accesoActivo)
+    return (
+      <span className="badge tone-gray" title="Todavía no creó su contraseña con el enlace">
+        Sin activar
+      </span>
+    );
+  return u.dosPasos ? <span className="badge tone-teal">Activo · 2 pasos</span> : <span className="badge tone-blue">Activo</span>;
 }

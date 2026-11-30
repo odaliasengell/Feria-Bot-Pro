@@ -1,15 +1,17 @@
 import { useState } from 'react';
-import { Eye, FileSpreadsheet, Search, ShieldCheck, Trash2, Users } from 'lucide-react';
+import { FileSpreadsheet, Mail, Search, ShieldCheck, Store, Trash2, Users } from 'lucide-react';
+import PanelLateral, { DatoPanel } from '../../components/PanelLateral';
+import ListaVistas, { CeldaPrincipal, Etiquetas, SelectorVista, useVista } from '../../components/ListaVistas';
 import type { VisitanteAdminFila } from '../../types';
-import { adminApi, todasLasPaginas, visitantesApi } from '../../services/api';
+import { adminApi, politicaApi, todasLasPaginas, visitantesApi } from '../../services/api';
 import { useAsync } from '../../lib/useAsync';
 import { mensajeError, useToast } from '../../context/ToastContext';
 import { useConfirmar } from '../../context/ConfirmarContext';
 import { ESTADO_FERIA } from '../../lib/ferias';
-import { codigoOculto, fecha, fechaHora, rangoFechas } from '../../lib/utils';
+import { codigoOculto, fecha, fechaHora, haceCuanto, rangoFechas } from '../../lib/utils';
 import { descargarExcel } from '../../lib/excel';
 import { useDebounce, usePaginado } from '../../lib/usePaginado';
-import { Alert, Avatar, EmptyState, Loader, Modal, PageHeader } from '../../components/ui';
+import { Alert, Avatar, EmptyState, Loader, PageHeader } from '../../components/ui';
 import Paginacion from '../../components/Paginacion';
 import { ORIGEN_ACEPTACION } from './AdminRegistros';
 
@@ -21,6 +23,8 @@ export default function AdminVisitantes() {
   const { data, cargando, error, recargar } = useAsync(() => adminApi.visitantes({ q: busqueda, pagina, porPagina }), [busqueda, pagina, porPagina]);
   const [viendo, setViendo] = useState<VisitanteAdminFila | null>(null);
   const [exportando, setExportando] = useState(false);
+  const [vista, setVista] = useVista('admin-visitantes', true);
+  const { data: politica } = useAsync(() => politicaApi.version(), []);
   const toast = useToast();
   const confirmar = useConfirmar();
 
@@ -94,62 +98,46 @@ export default function AdminVisitantes() {
             <button className="btn btn-outline btn-sm" onClick={exportar} disabled={!data?.total || exportando}>
               <FileSpreadsheet size={15} /> {exportando ? 'Exportando…' : 'Excel'}
             </button>
+            <SelectorVista vista={vista} onCambiar={setVista} grupo={{ etiqueta: 'Por feria', icono: Store }} />
           </div>
           {!data?.items.length ? (
             <EmptyState icon={<Users />} title={busqueda ? 'Sin resultados' : 'Aún no hay visitantes'} />
           ) : (
-            <div className="table-scroll">
-              <table className="table table-compacta">
-                <thead>
-                  <tr>
-                    <th>Visitante</th>
-                    <th>Código</th>
-                    <th className="num">Ferias</th>
-                    <th>Consentimiento</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.items.map((v) => (
-                    <tr key={v.id} className="clickable" onClick={() => setViendo(v)}>
-                      <td className="celda-principal">
-                        <div className="cell-person cell-person-1linea">
-                          <Avatar nombre={v.nombre} size={32} />
-                          <div>
-                            <strong>{v.nombre}</strong>
-                            <span>{[v.email, v.telefono].filter(Boolean).join(' · ') || [v.empresa, v.ciudad].filter(Boolean).join(' · ') || '—'}</span>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="nowrap">
-                        <code className="code">{codigoOculto(v.codigo)}</code>
-                      </td>
-                      <td className="num" data-label="Ferias">{v.ferias}</td>
-                      <td className="small">
-                        {v.politicaAceptadaEn ? (
-                          <span className="celda-dos-lineas">
-                            <span className="nowrap">{fecha(v.politicaAceptadaEn)}</span>
-                            <span className="muted nowrap">v{v.politicaVersion}</span>
-                          </span>
-                        ) : (
-                          <span className="muted">—</span>
-                        )}
-                      </td>
-                      <td>
-                        <div className="row-actions" onClick={(e) => e.stopPropagation()}>
-                          <button className="btn btn-ghost btn-sm" onClick={() => setViendo(v)}>
-                            <Eye size={15} /> Ver
-                          </button>
-                          <button className="icon-btn danger" onClick={() => eliminar(v)} aria-label={`Eliminar a ${v.nombre}`} title="Eliminar cuenta">
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ListaVistas
+              vista={vista}
+              items={data.items}
+              id={(v) => v.id}
+              abiertoId={viendo?.id}
+              onAbrir={setViendo}
+              etiqueta={(v) => `Ver detalle de ${v.nombre}`}
+              columnas={[
+                {
+                  titulo: 'Visitante',
+                  celda: (v) => (
+                    <CeldaPrincipal
+                      avatar={<Avatar nombre={v.nombre} size={32} />}
+                      titulo={v.nombre}
+                      detalle={
+                        <>
+                          {v.telefono || v.email || '—'} · <code className="code-mini">{codigoOculto(v.codigo)}</code>
+                        </>
+                      }
+                    />
+                  ),
+                },
+                { titulo: 'Ferias', celda: (v) => <Etiquetas items={v.feriasNombres ?? []} vacio="Sin ferias" />, secundaria: true },
+                { titulo: 'Consentimiento', celda: (v) => <Consentimiento v={v} vigente={politica?.version} />, secundaria: true },
+              ]}
+              tarjeta={(v) => ({
+                avatar: <Avatar nombre={v.nombre} size={40} />,
+                estado: <EstadoConsentimiento v={v} vigente={politica?.version} />,
+                titulo: v.nombre,
+                subtitulo: v.telefono || v.email || [v.empresa, v.ciudad].filter(Boolean).join(' · ') || '—',
+                etiquetas: <Etiquetas items={v.feriasNombres ?? []} max={3} vacio="Sin ferias" />,
+                pie: <code className="code-mini">{codigoOculto(v.codigo)}</code>,
+              })}
+              grupo={{ etiqueta: 'Por feria', de: (v) => v.feriasNombres ?? [], sinGrupo: 'Sin ferias' }}
+            />
           )}
           <div className="table-foot muted small">
             <span>{data?.total ?? 0} visitantes</span>
@@ -158,43 +146,69 @@ export default function AdminVisitantes() {
         </div>
       )}
 
-      <Modal open={viendo !== null} onClose={() => setViendo(null)} title={viendo?.nombre ?? ''} wide>
-        {viendo && <DetalleVisitante id={viendo.id} onEliminar={() => eliminar(viendo)} />}
-      </Modal>
+      {viendo && (
+        <PanelLateral
+          open
+          onClose={() => setViendo(null)}
+          titulo={viendo.nombre}
+          subtitulo={[viendo.empresa, viendo.ciudad].filter(Boolean).join(' · ') || undefined}
+          pie={
+            <div className="row-gap">
+              {viendo.email && (
+                <a className="btn btn-primary grow" href={`mailto:${viendo.email}`}>
+                  <Mail size={16} /> Escribir
+                </a>
+              )}
+              <button type="button" className="btn btn-outline danger-text" onClick={() => eliminar(viendo)}>
+                <Trash2 size={16} /> Eliminar cuenta
+              </button>
+            </div>
+          }
+        >
+          <DetalleVisitante id={viendo.id} />
+        </PanelLateral>
+      )}
     </>
   );
 }
 
-function DetalleVisitante({ id, onEliminar }: { id: string; onEliminar: () => void }) {
+/** Insignia del consentimiento: vigente o hay que pedir que acepte la versión nueva. */
+function EstadoConsentimiento({ v, vigente }: { v: VisitanteAdminFila; vigente?: string }) {
+  if (!v.politicaAceptadaEn) return <span className="badge tone-gray">Sin constancia</span>;
+  if (vigente && v.politicaVersion && v.politicaVersion !== vigente) return <span className="badge tone-red">Renovar</span>;
+  return <span className="badge tone-teal">Vigente</span>;
+}
+
+function Consentimiento({ v, vigente }: { v: VisitanteAdminFila; vigente?: string }) {
+  return (
+    <span className="celda-dos-lineas">
+      <EstadoConsentimiento v={v} vigente={vigente} />
+      {v.politicaAceptadaEn && (
+        <span className="muted small nowrap">
+          {haceCuanto(v.politicaAceptadaEn)} · v{v.politicaVersion}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function DetalleVisitante({ id }: { id: string }) {
   const { data: v, cargando, error } = useAsync(() => adminApi.visitante(id), [id]);
   if (cargando && !v) return <Loader />;
   if (error || !v) return <Alert>{error ?? 'No se pudo cargar.'}</Alert>;
   return (
     <div className="stack">
-      <div className="av-datos">
-        <div>
-          <span className="muted small">Código</span>
+      <div>
+        <DatoPanel etiqueta="Código">
           <code className="code">{v.codigo}</code>
-        </div>
-        <div>
-          <span className="muted small">Correo</span>
-          <b>{v.email || '—'}</b>
-        </div>
-        <div>
-          <span className="muted small">Teléfono</span>
-          <b>{v.telefono || '—'}</b>
-        </div>
-        <div>
-          <span className="muted small">Empresa · Ciudad</span>
-          <b>{[v.empresa, v.ciudad].filter(Boolean).join(' · ') || '—'}</b>
-        </div>
-        <div>
-          <span className="muted small">Registro</span>
-          <b>{fechaHora(v.creadoEn)}</b>
-        </div>
+        </DatoPanel>
+        <DatoPanel etiqueta="Correo">{v.email || '—'}</DatoPanel>
+        <DatoPanel etiqueta="Teléfono">{v.telefono || '—'}</DatoPanel>
+        <DatoPanel etiqueta="Empresa · Ciudad">{[v.empresa, v.ciudad].filter(Boolean).join(' · ') || '—'}</DatoPanel>
+        <DatoPanel etiqueta="Registro">{fechaHora(v.creadoEn)}</DatoPanel>
       </div>
 
-      <h3 className="av-titulo">Ferias ({v.inscripciones.length})</h3>
+      <h3 className="panel-seccion-titulo av-titulo">Ferias ({v.inscripciones.length})</h3>
       {v.inscripciones.length === 0 ? (
         <p className="muted small">No está inscrito en ninguna feria.</p>
       ) : (
@@ -216,7 +230,7 @@ function DetalleVisitante({ id, onEliminar }: { id: string; onEliminar: () => vo
         </ul>
       )}
 
-      <h3 className="av-titulo">Aceptaciones de la política ({v.aceptaciones.length})</h3>
+      <h3 className="panel-seccion-titulo av-titulo">Aceptaciones de la política ({v.aceptaciones.length})</h3>
       {v.aceptaciones.length === 0 ? (
         <p className="muted small">Sin constancia registrada.</p>
       ) : (
@@ -234,11 +248,6 @@ function DetalleVisitante({ id, onEliminar }: { id: string; onEliminar: () => vo
         </ul>
       )}
 
-      <div className="row-gap">
-        <button className="btn btn-danger btn-sm" onClick={onEliminar}>
-          <Trash2 size={15} /> Eliminar cuenta
-        </button>
-      </div>
     </div>
   );
 }

@@ -39,6 +39,8 @@ export function enlaceRegistro(feriaId: string): string {
 export function estadoFeria(f: Feria): { label: string; tone: 'teal' | 'orange' | 'gray' } {
   if (f.fechaFin < hoyISO()) return { label: 'Finalizada', tone: 'gray' };
   if (!f.inscripcionesAbiertas) return { label: 'Inscripciones cerradas', tone: 'orange' };
+  // Abierta pero sin cupo: basta con «Llena» (las dos insignias juntas se contradecían).
+  if (f.llena) return { label: 'Llena', tone: 'orange' };
   return { label: 'Inscripciones abiertas', tone: 'teal' };
 }
 
@@ -114,7 +116,6 @@ export default function OrgFerias() {
                   </div>
                   <span className="feria-fila-estado">
                     <span className={`badge tone-${estado.tone}`}>{estado.label}</span>
-                    {f.llena && <span className="badge tone-orange">Llena</span>}
                   </span>
                   <span className="muted small feria-fila-meta" title={f.lugar || undefined}>
                     <span className="feria-fila-fechas">{rangoFechas(f.fechaInicio, f.fechaFin)}</span>

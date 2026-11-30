@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { AuthRespuesta, Session } from '../types';
 import { alExpirarSesion, authApi, setToken } from '../services/api';
 import { descartarCambios } from '../lib/cambiosPendientes';
+import { borrarListasPrivadas } from '../lib/sinConexion';
 
 const KEY = 'feriabot.auth';
 /** Mismo nombre que la caché de la API en vite.config.ts (workbox runtimeCaching). */
@@ -57,6 +58,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const limpiar = useCallback((motivo?: MotivoSalida) => {
     // Sin sesión ya no se puede guardar nada: no se pregunta «¿salir sin guardar?» al mandar a ingresar.
     descartarCambios();
+    // La lista de inscritos descargada para la puerta (nombres de visitantes) no queda en el equipo.
+    borrarListasPrivadas();
     localStorage.removeItem(KEY);
     // Las respuestas de la API guardadas para usar sin conexión (PWA) son de esta cuenta: se borran.
     if ('caches' in window) caches.delete(CACHE_API).catch(() => {});

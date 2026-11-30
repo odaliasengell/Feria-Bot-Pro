@@ -321,7 +321,7 @@ export default function VisitanteTarjeta() {
                               </a>
                             </div>
                           </div>
-                          <Link to={`/ficha/${l.empresa.id}`} className="icon-btn" aria-label="Ver ficha">
+                          <Link to={`/visitante/empresa/${l.empresa.id}`} className="icon-btn" aria-label="Ver ficha">
                             <ChevronRight size={18} />
                           </Link>
                         </li>
@@ -349,7 +349,7 @@ export default function VisitanteTarjeta() {
                             {v.empresa.rubro} · {haceCuanto(v.creadoEn)}
                           </span>
                         </div>
-                        <Link to={`/ficha/${v.empresa.id}`} className="icon-btn" aria-label="Ver ficha">
+                        <Link to={`/visitante/empresa/${v.empresa.id}`} className="icon-btn" aria-label="Ver ficha">
                           <ChevronRight size={18} />
                         </Link>
                       </li>

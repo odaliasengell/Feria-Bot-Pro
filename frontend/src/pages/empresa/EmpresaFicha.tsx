@@ -23,6 +23,8 @@ export default function EmpresaFicha() {
   const fotosRef = useRef<HTMLInputElement>(null);
 
   const toast = useToast();
+  /** Un vendedor ve la ficha (y el QR del stand) pero no la edita. */
+  const soloLectura = !!session?.usuarioId;
   // Los hooks van antes del `return <Loader />`: con la ficha aún sin cargar no hay errores que mostrar.
   const v = useValidacion({
     nombre: f ? errorNombre(f.nombre, { campo: 'El nombre' }) : null,
@@ -124,6 +126,10 @@ export default function EmpresaFicha() {
 
       <div className="ficha-edit">
         <form className="stack" onSubmit={guardar} noValidate>
+          {soloLectura && (
+            <Alert tone="blue">Solo la cuenta principal de {session?.nombre} puede editar la ficha. Aquí puedes verla y descargar el QR del stand.</Alert>
+          )}
+          <fieldset className="fieldset-plano stack" disabled={soloLectura}>
           <Card title="Identidad">
             <div className="logo-row">
               <button type="button" className="logo-drop" onClick={() => logoRef.current?.click()}>
@@ -157,7 +163,7 @@ export default function EmpresaFicha() {
               ))}
             </div>
             <div className="row-gap">
-              <input className="input grow" value={servicio} onChange={(e) => setServicio(e.target.value)} onKeyDown={onServicioKey} placeholder="Escribe un servicio y presiona Enter" />
+              <input className="input grow" value={servicio} onChange={(e) => setServicio(e.target.value)} onKeyDown={onServicioKey} placeholder="Escribe un servicio y presiona Enter" aria-label="Nuevo servicio" />
               <button type="button" className="btn btn-outline" onClick={agregarServicio}>Agregar</button>
             </div>
           </Card>
@@ -216,6 +222,7 @@ export default function EmpresaFicha() {
               {estado === 'guardando' ? 'Guardando…' : 'Guardar ficha'}
             </button>
           </div>
+          </fieldset>
         </form>
 
         <aside className="stack ficha-aside">

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import PaginaSitio from '../components/SitioLayout';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { CalendarDays, CalendarPlus, CheckCircle2, ScanLine, Globe, ImageIcon, Mail, MapPin, MessageCircle, Phone, UserRound } from 'lucide-react';
@@ -10,9 +10,13 @@ import { usePagina } from '../lib/seo';
 import { Avatar, EmptyState, Loader, ErrorCarga } from '../components/ui';
 import Volver from '../components/Volver';
 
-/** Ficha digital de una empresa. Es lo que abre el QR del stand. */
-export default function FichaPublica() {
+/**
+ * Ficha digital de una empresa. Es lo que abre el QR del stand. Con `enPanel` se muestra dentro del panel del
+ * visitante (con su menú), en vez de con el diseño público del sitio.
+ */
+export default function FichaPublica({ enPanel = false }: { enPanel?: boolean }) {
   const { id = '' } = useParams();
+  const Marco = enPanel ? MarcoPanel : MarcoSitio;
   // Solo el QR del stand (escaneado con la cámara o en la app) cuenta como visita; el directorio no.
   const [params] = useSearchParams();
   const desdeQr = params.get('qr') === '1';
@@ -77,29 +81,31 @@ export default function FichaPublica() {
     }
   }
 
-  if (cargando && !data) return <PaginaSitio className="ficha-page"><Loader /></PaginaSitio>;
+  if (cargando && !data) return <Marco><Loader /></Marco>;
   if (errorCarga && !data)
     return (
-      <PaginaSitio className="ficha-page">
+      <Marco>
         <ErrorCarga error={errorCarga} onReintentar={recargar} titulo="No pudimos cargar la ficha" />
-      </PaginaSitio>
+      </Marco>
     );
   if (!empresa)
     return (
-      <PaginaSitio className="ficha-page">
+      <Marco>
         <EmptyState icon={<ImageIcon />} title="Esta ficha no existe">
           <Link to="/" className="btn btn-primary">Ir al inicio</Link>
         </EmptyState>
-      </PaginaSitio>
+      </Marco>
     );
 
   const tel = empresa.telefono.replace(/[^\d+]/g, '');
   const wa = tel.replace(/^\+/, '');
 
   return (
-    <PaginaSitio className="ficha-page">
+    <Marco>
       <div className="ficha-cover">
-        {session?.role === 'visitante' ? (
+        {enPanel ? (
+          <Volver a="/visitante/escanear" texto="Empresas de la feria" />
+        ) : session?.role === 'visitante' ? (
           <Volver a="/visitante" texto="Mi tarjeta" />
         ) : (
           <Volver a={feria ? `/ferias/${encodeURIComponent(feria.id)}` : '/ferias'} texto={feria ? 'Ver la feria' : 'Ver ferias'} />
@@ -231,6 +237,14 @@ export default function FichaPublica() {
           <img src={fotoActiva} alt={`Foto ampliada de ${empresa?.nombre ?? 'la empresa'}`} />
         </div>
       )}
-    </PaginaSitio>
+    </Marco>
   );
+}
+
+function MarcoSitio({ children }: { children: ReactNode }) {
+  return <PaginaSitio className="ficha-page">{children}</PaginaSitio>;
+}
+
+function MarcoPanel({ children }: { children: ReactNode }) {
+  return <div className="ficha-page ficha-en-panel">{children}</div>;
 }

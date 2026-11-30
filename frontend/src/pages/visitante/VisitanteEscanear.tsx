@@ -39,7 +39,7 @@ export default function VisitanteEscanear() {
   function onResult(texto: string) {
     const id = leerQrStand(texto);
     if (id) {
-      navigate(`/ficha/${id}?qr=1`);
+      navigate(`/visitante/empresa/${id}?qr=1`);
     } else {
       setActivo(false);
       setError('Este QR no es de un stand de la feria.');
@@ -85,7 +85,7 @@ export default function VisitanteEscanear() {
           </div>
           <ul className="company-list">
             {filtradas.map((e) => (
-              <li key={e.id} className="clickable" onClick={() => navigate(`/ficha/${e.id}`)}>
+              <li key={e.id} className="clickable" onClick={() => navigate(`/visitante/empresa/${e.id}`)}>
                 <Avatar nombre={e.nombre} src={e.logo} size={42} square />
                 <div className="grow">
                   <strong>{e.nombre}</strong>

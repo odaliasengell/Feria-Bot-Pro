@@ -1,6 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Building2, CalendarDays, ExternalLink, FileSpreadsheet, MapPin, Pencil, Plus, QrCode, Search, Send, Trash2, Users } from 'lucide-react';
+import { Building2, CalendarDays, ExternalLink, FileSpreadsheet, MapPin, Pencil, Plus, QrCode, Search, Send, ShieldOff, Tags, Trash2, Users } from 'lucide-react';
+import ListaVistas, { CeldaPrincipal, Etiquetas, SelectorVista, useVista } from '../../components/ListaVistas';
+import PanelLateral, { DatoPanel } from '../../components/PanelLateral';
+import { useQuitarDosPasos } from '../../lib/useQuitarDosPasos';
 import type { Empresa, Feria, NuevaEmpresa } from '../../types';
 import { empresasApi, feriasApi } from '../../services/api';
 import { normalizar, rangoFechas } from '../../lib/utils';
@@ -48,6 +51,8 @@ function EmpresasFeria({ feria }: { feria: Feria }) {
   const [editando, setEditando] = useState<Empresa | 'nueva' | null>(null);
   const [qr, setQr] = useState<Empresa | null>(null);
   const [importando, setImportando] = useState(false);
+  const [viendoId, setViendoId] = useState<string | null>(null);
+  const [vista, setVista] = useVista('org-empresas', true);
   const toast = useToast();
 
   const confirmar = useConfirmar();
@@ -69,11 +74,14 @@ function EmpresasFeria({ feria }: { feria: Feria }) {
     try {
       await empresasApi.eliminar(e.id);
       toast.exito(`Empresa «${e.nombre}» eliminada.`);
+      setViendoId(null);
       recargar();
     } catch (err) {
       toast.error(mensajeError(err, 'No se pudo eliminar la empresa.'));
     }
   }
+
+  const quitarDosPasos = useQuitarDosPasos();
 
   async function reenviar(e: Empresa) {
     try {
@@ -90,6 +98,7 @@ function EmpresasFeria({ feria }: { feria: Feria }) {
   const filtradas = nq ? empresas.filter((e) => normalizar([e.nombre, e.ruc, e.rubro, e.stand, e.email, e.contactoNombre].join(' ')).includes(nq)) : empresas;
   const visibles = paginaDe(filtradas, pagina, porPagina);
   const fichasListas = empresas.filter(fichaCompleta).length;
+  const viendo = empresas.find((e) => e.id === viendoId) ?? null;
 
   return (
     <>
@@ -126,89 +135,49 @@ function EmpresasFeria({ feria }: { feria: Feria }) {
             <span className="muted small toolbar-dato">
               {fichasListas} de {empresas.length} fichas completas
             </span>
+            <SelectorVista vista={vista} onCambiar={setVista} grupo={{ etiqueta: 'Por rubro', icono: Tags }} />
           </div>
           {filtradas.length === 0 ? (
             <EmptyState icon={<Building2 />} title="Sin resultados">
               Prueba con otra búsqueda.
             </EmptyState>
           ) : (
-            <div className="table-scroll">
-              <table className="table table-compacta">
-                <thead>
-                  <tr>
-                    <th>Empresa</th>
-                    <th>Stand</th>
-                    <th className="num">Leads</th>
-                    <th>Ficha</th>
-                    <th aria-label="Acciones" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibles.map((e) => {
-                    const n = leadsPorEmpresa.get(e.id) ?? 0;
-                    const completa = fichaCompleta(e);
-                    return (
-                      <tr key={e.id}>
-                        <td className="celda-principal">
-                          <div className="cell-person cell-person-1linea">
-                            <Avatar nombre={e.nombre} src={e.logo} size={36} square />
-                            <div>
-                              <strong>{e.nombre}</strong>
-                              <span>{[e.rubro, e.contactoNombre, e.email].filter(Boolean).join(' · ')}</span>
-                            </div>
-                          </div>
-                        </td>
-                        <td>
-                          <span className="stand-tag">{e.stand}</span>
-                        </td>
-                        <td className="num" data-label="Leads">
-                          {n}
-                        </td>
-                        <td className="nowrap">
-                          {!e.accesoActivo ? (
-                            <span className="badge tone-gray" title="Todavía no creó su contraseña con el enlace de invitación">
-                              Sin activar
-                            </span>
-                          ) : !e.ruc ? (
-                            <button type="button" className="badge tone-orange company-ruc-falta" onClick={() => setEditando(e)} title="Editar para agregar el RUC">
-                              Falta el RUC
-                            </button>
-                          ) : (
-                            <span className={`badge tone-${completa ? 'teal' : 'orange'}`} title={completa ? undefined : 'Le falta logo, descripción, servicios o fotos'}>
-                              {completa ? 'Completa' : 'Pendiente'}
-                            </span>
-                          )}
-                        </td>
-                        <td>
-                          <div className="row-actions">
-                            <button
-                              className="icon-btn"
-                              onClick={() => reenviar(e)}
-                              aria-label={`Enviar a ${e.nombre} el enlace para crear su contraseña`}
-                              title={e.accesoActivo ? 'Enviar enlace para crear una contraseña nueva' : 'Reenviar invitación'}
-                            >
-                              <Send size={16} />
-                            </button>
-                            <button className="icon-btn" onClick={() => setQr(e)} aria-label={`QR del stand de ${e.nombre}`} title="QR del stand">
-                              <QrCode size={16} />
-                            </button>
-                            <Link className="icon-btn" to={`/ficha/${e.id}`} target="_blank" aria-label={`Ver la ficha de ${e.nombre}`} title="Ver ficha pública">
-                              <ExternalLink size={16} />
-                            </Link>
-                            <button className="icon-btn" onClick={() => setEditando(e)} aria-label={`Editar ${e.nombre}`} title="Editar">
-                              <Pencil size={16} />
-                            </button>
-                            <button className="icon-btn danger" onClick={() => eliminar(e)} aria-label={`Eliminar ${e.nombre}`} title="Eliminar">
-                              <Trash2 size={16} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <ListaVistas
+              vista={vista}
+              items={visibles}
+              id={(e) => e.id}
+              abiertoId={viendoId}
+              onAbrir={(e) => setViendoId(e.id)}
+              etiqueta={(e) => `Ver detalle de ${e.nombre}`}
+              columnas={[
+                {
+                  titulo: 'Empresa',
+                  celda: (e) => (
+                    <CeldaPrincipal
+                      avatar={<Avatar nombre={e.nombre} src={e.logo} size={36} square />}
+                      titulo={e.nombre}
+                      detalle={[e.rubro, e.contactoNombre, e.email].filter(Boolean).join(' · ')}
+                    />
+                  ),
+                },
+                { titulo: 'Stand', celda: (e) => <span className="stand-tag">{e.stand}</span> },
+                { titulo: 'Leads', celda: (e) => leadsPorEmpresa.get(e.id) ?? 0, clase: 'num', secundaria: true },
+                { titulo: 'Ficha', celda: (e) => <EstadoFicha e={e} />, clase: 'nowrap', secundaria: true },
+              ]}
+              tarjeta={(e) => ({
+                avatar: <Avatar nombre={e.nombre} src={e.logo} size={40} square />,
+                estado: <EstadoFicha e={e} />,
+                titulo: e.nombre,
+                subtitulo: [e.rubro, e.contactoNombre].filter(Boolean).join(' · ') || e.email,
+                etiquetas: e.servicios.length ? <Etiquetas items={e.servicios} max={3} /> : undefined,
+                pie: (
+                  <>
+                    Stand <b>{e.stand}</b> · {leadsPorEmpresa.get(e.id) ?? 0} leads
+                  </>
+                ),
+              })}
+              grupo={{ etiqueta: 'Por rubro', de: (e) => e.rubro || '', sinGrupo: 'Sin rubro' }}
+            />
           )}
           <div className="table-foot muted small">
             <span>{empresas.length} empresas en la feria</span>
@@ -255,10 +224,96 @@ function EmpresasFeria({ feria }: { feria: Feria }) {
         {importando && <ImportarEmpresas feria={feria} onImportadas={recargar} />}
       </Modal>
 
+      {viendo && (
+        <PanelLateral
+          open
+          onClose={() => setViendoId(null)}
+          titulo={viendo.nombre}
+          subtitulo={
+            <span className="row-gap">
+              <span className="stand-tag">Stand {viendo.stand}</span>
+              <EstadoFicha e={viendo} />
+            </span>
+          }
+          pie={
+            <div className="panel-pie-acciones">
+              <button className="btn btn-primary" onClick={() => setEditando(viendo)}>
+                <Pencil size={15} /> Editar
+              </button>
+              <button className="btn btn-outline" onClick={() => setQr(viendo)}>
+                <QrCode size={15} /> QR del stand
+              </button>
+              <Link className="btn btn-outline" to={`/ficha/${viendo.id}`} target="_blank">
+                <ExternalLink size={15} /> Ficha pública
+              </Link>
+              <button className="icon-btn danger" onClick={() => eliminar(viendo)} title="Eliminar" aria-label={`Eliminar ${viendo.nombre}`}>
+                <Trash2 size={16} />
+              </button>
+            </div>
+          }
+        >
+          {viendo.descripcion && <p className="muted">{viendo.descripcion}</p>}
+          <DatoPanel etiqueta="RUC">{viendo.ruc || <span className="texto-aviso">Falta el RUC</span>}</DatoPanel>
+          <DatoPanel etiqueta="Rubro">{viendo.rubro || '—'}</DatoPanel>
+          <DatoPanel etiqueta="Contacto">{viendo.contactoNombre || '—'}</DatoPanel>
+          <DatoPanel etiqueta="Correo">
+            <a href={`mailto:${viendo.email}`}>{viendo.email}</a>
+          </DatoPanel>
+          <DatoPanel etiqueta="Teléfono">{viendo.telefono || '—'}</DatoPanel>
+          {viendo.sitioWeb && (
+            <DatoPanel etiqueta="Sitio web">
+              <a href={viendo.sitioWeb} target="_blank" rel="noopener noreferrer">
+                {viendo.sitioWeb}
+              </a>
+            </DatoPanel>
+          )}
+          <DatoPanel etiqueta="Leads">{leadsPorEmpresa.get(viendo.id) ?? 0}</DatoPanel>
+          {viendo.servicios.length > 0 && (
+            <DatoPanel etiqueta="Servicios">
+              <Etiquetas items={viendo.servicios} max={20} />
+            </DatoPanel>
+          )}
+          <div className="panel-seccion">
+            <span className="panel-seccion-titulo">Acceso al portal</span>
+            <p className="muted small">
+              {viendo.accesoActivo
+                ? 'Ya creó su contraseña. Si la olvidó, envíale un enlace para crear una nueva.'
+                : 'Todavía no creó su contraseña con el enlace de invitación.'}
+            </p>
+            <div className="row-gap">
+              <button className="btn btn-outline btn-sm" onClick={() => reenviar(viendo)}>
+                <Send size={15} /> {viendo.accesoActivo ? 'Enviar enlace para contraseña nueva' : 'Reenviar invitación'}
+              </button>
+              {viendo.dosPasos && (
+                <button className="btn btn-ghost btn-sm" onClick={() => quitarDosPasos(viendo.nombre, () => empresasApi.quitarDosPasos(viendo.id), recargar)}>
+                  <ShieldOff size={15} /> Quitar verificación en dos pasos
+                </button>
+              )}
+            </div>
+          </div>
+        </PanelLateral>
+      )}
+
       <Modal open={qr !== null} onClose={() => setQr(null)} title="QR del stand">
         {qr && <CartelStand empresa={qr} />}
       </Modal>
     </>
+  );
+}
+
+function EstadoFicha({ e }: { e: Empresa }) {
+  if (!e.accesoActivo)
+    return (
+      <span className="badge tone-gray" title="Todavía no creó su contraseña con el enlace de invitación">
+        Sin activar
+      </span>
+    );
+  if (!e.ruc) return <span className="badge tone-orange">Falta el RUC</span>;
+  const completa = fichaCompleta(e);
+  return (
+    <span className={`badge tone-${completa ? 'teal' : 'orange'}`} title={completa ? undefined : 'Le falta logo, descripción, servicios o fotos'}>
+      {completa ? 'Ficha completa' : 'Ficha pendiente'}
+    </span>
   );
 }
 
@@ -268,7 +323,7 @@ function fichaCompleta(e: Empresa): boolean {
 }
 
 function datosDe(e: Empresa): DatosEmpresa {
-  const { id: _id, feriaId: _f, creadoEn: _c, accesoActivo: _a, ...datos } = e;
+  const { id: _id, feriaId: _f, creadoEn: _c, accesoActivo: _a, dosPasos: _d, ...datos } = e;
   void _id;
   void _f;
   void _c;

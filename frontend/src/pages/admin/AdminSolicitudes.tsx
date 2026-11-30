@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, CreditCard, FileText, Inbox, Landmark, Mail, MapPin, Phone, Receipt, X } from 'lucide-react';
+import { Check, CreditCard, FileText, Inbox, Landmark, Layers, Receipt, X } from 'lucide-react';
+import PanelLateral, { DatoPanel } from '../../components/PanelLateral';
+import ListaVistas, { CeldaPrincipal, SelectorVista, useVista } from '../../components/ListaVistas';
 import type { EstadoSolicitud, SolicitudPlan } from '../../types';
 import { adminApi } from '../../services/api';
 import { useAsync } from '../../lib/useAsync';
@@ -24,6 +26,8 @@ export default function AdminSolicitudes() {
   const [filtro, setFiltro] = useState<EstadoSolicitud | ''>('pendiente');
   const { data, cargando, error, recargar } = useAsync(() => adminApi.solicitudes(filtro || undefined), [filtro]);
   const [viendo, setViendo] = useState<SolicitudPlan | null>(null);
+  const [abierta, setAbierta] = useState<SolicitudPlan | null>(null);
+  const [vista, setVista] = useVista('admin-solicitudes', true);
   const [rechazando, setRechazando] = useState<SolicitudPlan | null>(null);
   const toast = useToast();
   const confirmar = useConfirmar();
@@ -49,7 +53,9 @@ export default function AdminSolicitudes() {
       const org = await adminApi.aprobarSolicitud(s.id);
       toast.exito(`Cuenta de ${org.nombre} creada. Le enviamos su acceso por correo.`);
       setViendo(null);
+      setAbierta(null);
       recargar();
+      window.dispatchEvent(new Event('feriabot:solicitudes'));
     } catch (err) {
       toast.error(mensajeError(err, 'No se pudo aprobar la solicitud.'));
     }
@@ -61,103 +67,152 @@ export default function AdminSolicitudes() {
         title="Solicitudes"
         subtitle="Planes contratados. Transferencias: revisa el comprobante y aprueba para crear la cuenta. Tarjeta (PayPhone): la cuenta se crea sola al aprobarse el pago."
       />
-      <div className="toolbar toolbar-suelta">
-        <div className="seg" role="group" aria-label="Filtrar por estado">
-          {(['pendiente', 'aprobada', 'rechazada', 'pago_pendiente', ''] as const).map((e) => (
-            <button key={e || 'todas'} className={filtro === e ? `active ${e ? `tone-${ESTADO[e].tone}` : ''}` : ''} onClick={() => setFiltro(e)}>
-              {e === 'pago_pendiente' ? 'Sin completar' : e ? `${ESTADO[e].label}s` : 'Todas'}
-            </button>
-          ))}
-        </div>
-      </div>
-
       {cargando && !data ? (
         <Loader />
       ) : error ? (
         <Alert>{error}</Alert>
-      ) : (data ?? []).length === 0 ? (
-        <EmptyState icon={<Inbox />} title={filtro === 'pendiente' ? 'No hay solicitudes pendientes' : 'Sin solicitudes'}>
-          Cuando alguien contrate un plan desde la página principal aparecerá aquí.
-        </EmptyState>
       ) : (
-        <ul className="sol-lista">
-          {(data ?? []).map((s) => (
-            <li key={s.id} className={`sol-card is-${s.estado}`}>
-              <div className="sol-id">
-                <Avatar nombre={s.nombre} size={42} square />
-                <div>
-                  <strong>{s.nombre}</strong>
-                  <span className="org-ruc">RUC {s.ruc}</span>
-                  <span className="muted small">
-                    {s.contactoNombre} · {haceCuanto(s.creadoEn)}
+        <div className="table-card">
+          <div className="toolbar">
+            <div className="seg" role="group" aria-label="Filtrar por estado">
+              {(['pendiente', 'aprobada', 'rechazada', 'pago_pendiente', ''] as const).map((e) => (
+                <button key={e || 'todas'} className={filtro === e ? `active ${e ? `tone-${ESTADO[e].tone}` : ''}` : ''} onClick={() => setFiltro(e)}>
+                  {e === 'pago_pendiente' ? 'Sin completar' : e ? `${ESTADO[e].label}s` : 'Todas'}
+                </button>
+              ))}
+            </div>
+            <SelectorVista vista={vista} onCambiar={setVista} grupo={{ etiqueta: 'Por plan', icono: Layers }} />
+          </div>
+          {(data ?? []).length === 0 ? (
+            <EmptyState icon={<Inbox />} title={filtro === 'pendiente' ? 'No hay solicitudes pendientes' : 'Sin solicitudes'}>
+              Cuando alguien contrate un plan desde la página principal aparecerá aquí.
+            </EmptyState>
+          ) : (
+            <ListaVistas
+              vista={vista}
+              items={data ?? []}
+              id={(x) => x.id}
+              abiertoId={abierta?.id}
+              onAbrir={setAbierta}
+              etiqueta={(x) => `Ver la solicitud de ${x.nombre}`}
+              columnas={[
+                {
+                  titulo: 'Organización',
+                  celda: (x) => <CeldaPrincipal avatar={<Avatar nombre={x.nombre} size={32} square />} titulo={x.nombre} detalle={`${x.contactoNombre} · ${haceCuanto(x.creadoEn)}`} />,
+                },
+                {
+                  titulo: 'Plan',
+                  celda: (x) => (
+                    <span className="celda-dos-lineas">
+                      <span className={`badge tone-${PLAN_TONO[x.planId]}`}>
+                        {x.planNombre} · {x.periodo === 'anual' ? 'anual' : 'mensual'}
+                      </span>
+                      <b className="small">{dinero(x.monto)}</b>
+                    </span>
+                  ),
+                  clase: 'nowrap',
+                },
+                { titulo: 'Pago', celda: (x) => <MetodoPago s={x} />, secundaria: true },
+                { titulo: 'Estado', celda: (x) => <span className={`badge tone-${ESTADO[x.estado].tone}`}>{ESTADO[x.estado].label}</span>, clase: 'nowrap' },
+              ]}
+              tarjeta={(x) => ({
+                avatar: <Avatar nombre={x.nombre} size={40} square />,
+                estado: <span className={`badge tone-${ESTADO[x.estado].tone}`}>{ESTADO[x.estado].label}</span>,
+                titulo: x.nombre,
+                subtitulo: `${x.contactoNombre} · ${x.email}`,
+                etiquetas: (
+                  <span className={`badge tone-${PLAN_TONO[x.planId]}`}>
+                    {x.planNombre} · {x.periodo === 'anual' ? 'anual' : 'mensual'}
                   </span>
-                </div>
+                ),
+                pie: `${dinero(x.monto)} · ${x.metodoPago === 'tarjeta' ? 'Tarjeta' : 'Transferencia'} · ${haceCuanto(x.creadoEn)}`,
+              })}
+              grupo={{ etiqueta: 'Por plan', de: (x) => `Plan ${x.planNombre}` }}
+            />
+          )}
+          <div className="table-foot muted small">
+            <span>
+              {(data ?? []).length} {(data ?? []).length === 1 ? 'solicitud' : 'solicitudes'}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {abierta && (
+        <PanelLateral
+          open
+          onClose={() => setAbierta(null)}
+          titulo={abierta.nombre}
+          subtitulo={
+            <span className="row-gap">
+              <span className={`badge tone-${ESTADO[abierta.estado].tone}`}>{ESTADO[abierta.estado].label}</span>
+              <span>RUC {abierta.ruc}</span>
+            </span>
+          }
+          pie={
+            abierta.estado === 'pendiente' ? (
+              <div className="panel-pie-acciones">
+                <button className="btn btn-teal" onClick={() => aprobar(abierta)}>
+                  <Check size={15} /> Aprobar y crear cuenta
+                </button>
+                <button className="btn btn-outline" onClick={() => setRechazando(abierta)}>
+                  <X size={15} /> Rechazar
+                </button>
               </div>
-              <ul className="org-contacto muted small">
-                <li>
-                  <Mail size={13} /> <a href={`mailto:${s.email}`}>{s.email}</a>
-                </li>
-                <li>
-                  <Phone size={13} /> <a href={`tel:${s.telefono}`}>{s.telefono}</a>
-                </li>
-                {s.ciudad && (
-                  <li>
-                    <MapPin size={13} /> {s.ciudad}
-                  </li>
-                )}
-              </ul>
-              <div className="sol-pago">
-                <span className={`badge tone-${PLAN_TONO[s.planId]}`}>
-                  {s.planNombre} · {s.periodo === 'anual' ? 'anual' : 'mensual'}
-                </span>
-                <b>{dinero(s.monto)}</b>
-                {s.metodoPago === 'tarjeta' ? (
-                  <span className="small">
-                    {s.tarjeta && marcaDeTexto(s.tarjeta) ? <LogoTarjeta marca={marcaDeTexto(s.tarjeta)!} /> : <CreditCard size={13} />} Tarjeta
-                    {s.tarjeta ? ` · ${s.tarjeta}` : ''}
-                    {s.autorizacion && <span className="muted"> · aut. {s.autorizacion}</span>}
-                  </span>
-                ) : (
-                  <span className="muted small">
-                    <Landmark size={13} /> {s.referencia ? `Transferencia · ref. ${s.referencia}` : 'Transferencia sin número'}
-                  </span>
-                )}
-              </div>
-              <div className="sol-estado">
-                <span className={`badge tone-${ESTADO[s.estado].tone}`}>{ESTADO[s.estado].label}</span>
-                {s.revisadoPor && (
-                  <span className="muted small">
-                    {s.revisadoPor} · {s.revisadoEn ? fechaHora(s.revisadoEn) : ''}
-                  </span>
-                )}
-                {s.estado === 'rechazada' && s.motivoRechazo && <span className="small texto-rojo">{s.motivoRechazo}</span>}
-              </div>
-              <div className="sol-acciones">
-                {s.tieneComprobante && (
-                  <button className="btn btn-ghost btn-sm" onClick={() => setViendo(s)}>
-                    <Receipt size={15} /> Comprobante
-                  </button>
-                )}
-                {s.estado === 'pendiente' && (
-                  <>
-                    <button className="btn btn-teal btn-sm" onClick={() => aprobar(s)}>
-                      <Check size={15} /> Aprobar
-                    </button>
-                    <button className="btn btn-ghost btn-sm" onClick={() => setRechazando(s)}>
-                      <X size={15} /> Rechazar
-                    </button>
-                  </>
-                )}
-                {s.estado === 'aprobada' && (
-                  <Link to="/admin/organizadores" className="btn btn-ghost btn-sm">
-                    Ver organizador
-                  </Link>
-                )}
-              </div>
-              {s.mensaje && <p className="sol-mensaje small">“{s.mensaje}”</p>}
-            </li>
-          ))}
-        </ul>
+            ) : abierta.estado === 'aprobada' ? (
+              <Link to="/admin/organizadores" className="btn btn-outline btn-block">
+                Ver organizador
+              </Link>
+            ) : undefined
+          }
+        >
+          <DatoPanel etiqueta="Contacto">{abierta.contactoNombre}</DatoPanel>
+          <DatoPanel etiqueta="Correo">
+            <a href={`mailto:${abierta.email}`}>{abierta.email}</a>
+          </DatoPanel>
+          <DatoPanel etiqueta="Teléfono">
+            <a href={`tel:${abierta.telefono}`}>{abierta.telefono}</a>
+          </DatoPanel>
+          {abierta.ciudad && <DatoPanel etiqueta="Ciudad">{abierta.ciudad}</DatoPanel>}
+          <DatoPanel etiqueta="Recibida">{fechaHora(abierta.creadoEn)}</DatoPanel>
+          <div className="panel-seccion">
+            <span className="panel-seccion-titulo">Pago</span>
+            <DatoPanel etiqueta="Plan">
+              <span className={`badge tone-${PLAN_TONO[abierta.planId]}`}>
+                {abierta.planNombre} · {abierta.periodo === 'anual' ? 'anual' : 'mensual'}
+              </span>
+            </DatoPanel>
+            <DatoPanel etiqueta="Monto">
+              <b>{dinero(abierta.monto)}</b>
+            </DatoPanel>
+            <DatoPanel etiqueta="Forma de pago">
+              <MetodoPago s={abierta} />
+            </DatoPanel>
+            {abierta.tieneComprobante && (
+              <button className="btn btn-outline btn-sm" onClick={() => setViendo(abierta)}>
+                <Receipt size={15} /> Ver comprobante
+              </button>
+            )}
+          </div>
+          {(abierta.revisadoPor || abierta.motivoRechazo) && (
+            <div className="panel-seccion">
+              <span className="panel-seccion-titulo">Revisión</span>
+              {abierta.revisadoPor && (
+                <DatoPanel etiqueta="Revisó">
+                  {abierta.revisadoPor}
+                  {abierta.revisadoEn ? ` · ${fechaHora(abierta.revisadoEn)}` : ''}
+                </DatoPanel>
+              )}
+              {abierta.motivoRechazo && <DatoPanel etiqueta="Motivo">{abierta.motivoRechazo}</DatoPanel>}
+            </div>
+          )}
+          {abierta.mensaje && (
+            <div className="panel-seccion">
+              <span className="panel-seccion-titulo">Mensaje</span>
+              <blockquote className="mensaje-texto">{abierta.mensaje}</blockquote>
+            </div>
+          )}
+        </PanelLateral>
       )}
 
       <Modal open={viendo !== null} onClose={() => setViendo(null)} title="Comprobante de transferencia" wide>
@@ -169,6 +224,8 @@ export default function AdminSolicitudes() {
             s={rechazando}
             onListo={() => {
               setRechazando(null);
+              setAbierta(null);
+              window.dispatchEvent(new Event('feriabot:solicitudes'));
               toast.info('Solicitud rechazada. Le avisamos por correo.');
               recargar();
             }}
@@ -176,6 +233,20 @@ export default function AdminSolicitudes() {
         )}
       </Modal>
     </>
+  );
+}
+
+function MetodoPago({ s }: { s: SolicitudPlan }) {
+  return s.metodoPago === 'tarjeta' ? (
+    <span className="small">
+      {s.tarjeta && marcaDeTexto(s.tarjeta) ? <LogoTarjeta marca={marcaDeTexto(s.tarjeta)!} /> : <CreditCard size={13} />} Tarjeta
+      {s.tarjeta ? ` · ${s.tarjeta}` : ''}
+      {s.autorizacion && <span className="muted"> · aut. {s.autorizacion}</span>}
+    </span>
+  ) : (
+    <span className="muted small">
+      <Landmark size={13} /> {s.referencia ? `Transferencia · ref. ${s.referencia}` : 'Transferencia sin número'}
+    </span>
   );
 }
 

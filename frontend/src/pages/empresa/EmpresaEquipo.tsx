@@ -5,7 +5,9 @@ import { useAuth } from '../../context/AuthContext';
 import { empresasApi } from '../../services/api';
 import { useAsync } from '../../lib/useAsync';
 import { fecha } from '../../lib/utils';
-import { Alert, Avatar, Card, EmptyState, Field, Loader, Modal, PageHeader } from '../../components/ui';
+import { Alert, Avatar, EmptyState, Field, Loader, Modal, PageHeader } from '../../components/ui';
+import PanelLateral, { DatoPanel } from '../../components/PanelLateral';
+import ListaVistas, { CeldaPrincipal, SelectorVista, useVista } from '../../components/ListaVistas';
 import PasswordInput from '../../components/PasswordInput';
 import { mensajeError, useToast } from '../../context/ToastContext';
 import { errorEmail, errorNombre, errorPassword } from '../../lib/validacion';
@@ -34,6 +36,8 @@ export default function EmpresaEquipo() {
 function Equipo({ empresaId }: { empresaId: string }) {
   const { data, cargando, error, recargar } = useAsync(() => empresasApi.usuarios(empresaId), [empresaId]);
   const [agregando, setAgregando] = useState(false);
+  const [abierto, setAbierto] = useState<UsuarioEmpresa | null>(null);
+  const [vista, setVista] = useVista('empresa-equipo', false);
   const toast = useToast();
 
   const confirmar = useConfirmar();
@@ -55,6 +59,7 @@ function Equipo({ empresaId }: { empresaId: string }) {
     try {
       await empresasApi.quitarUsuario(empresaId, u.id);
       toast.exito(`${u.nombre} ya no forma parte del equipo.`);
+      setAbierto(null);
       recargar();
     } catch (err) {
       toast.error(mensajeError(err, 'No se pudo quitar al vendedor.'));
@@ -84,26 +89,50 @@ function Equipo({ empresaId }: { empresaId: string }) {
           Agrega a las personas que atenderán el stand para que escaneen con su propia cuenta.
         </EmptyState>
       ) : (
-        <Card>
-          <ul className="mini-list equipo-list">
-            {usuarios.map((u) => (
-              <li key={u.id}>
-                <Avatar nombre={u.nombre} size={38} />
-                <div>
-                  <strong>{u.nombre}</strong>
-                  <span>{u.email}</span>
-                </div>
-                <small className="muted nowrap">Desde {fecha(u.creadoEn)}</small>
-                <button className="icon-btn danger" onClick={() => quitar(u)} aria-label={`Quitar a ${u.nombre}`} title="Quitar del equipo">
-                  <Trash2 size={16} />
-                </button>
-              </li>
-            ))}
-          </ul>
-          <p className="muted small mt-sm">
-            {usuarios.length} {usuarios.length === 1 ? 'vendedor' : 'vendedores'}
-          </p>
-        </Card>
+        <div className="table-card">
+          <div className="toolbar">
+            <strong className="toolbar-titulo">
+              {usuarios.length} {usuarios.length === 1 ? 'vendedor' : 'vendedores'}
+            </strong>
+            <SelectorVista vista={vista} onCambiar={setVista} />
+          </div>
+          <ListaVistas
+            vista={vista}
+            items={usuarios}
+            id={(u) => u.id}
+            abiertoId={abierto?.id}
+            onAbrir={setAbierto}
+            etiqueta={(u) => `Ver detalle de ${u.nombre}`}
+            columnas={[
+              { titulo: 'Vendedor', celda: (u) => <CeldaPrincipal avatar={<Avatar nombre={u.nombre} size={32} />} titulo={u.nombre} detalle={u.email} /> },
+              { titulo: 'En el equipo', celda: (u) => <span className="muted small nowrap">Desde {fecha(u.creadoEn)}</span>, secundaria: true },
+            ]}
+            tarjeta={(u) => ({
+              avatar: <Avatar nombre={u.nombre} size={40} />,
+              titulo: u.nombre,
+              subtitulo: u.email,
+              pie: `Desde ${fecha(u.creadoEn)}`,
+            })}
+          />
+        </div>
+      )}
+
+      {abierto && (
+        <PanelLateral
+          open
+          onClose={() => setAbierto(null)}
+          titulo={abierto.nombre}
+          subtitulo={abierto.email}
+          pie={
+            <button className="btn btn-outline danger-text btn-block" onClick={() => quitar(abierto)}>
+              <Trash2 size={15} /> Quitar del equipo
+            </button>
+          }
+        >
+          <DatoPanel etiqueta="Correo">{abierto.email}</DatoPanel>
+          <DatoPanel etiqueta="En el equipo">desde {fecha(abierto.creadoEn)}</DatoPanel>
+          <p className="muted small">Entra con este correo y su contraseña en el portal de empresas. En tus leads verás qué contactos registró.</p>
+        </PanelLateral>
       )}
 
       <Modal open={agregando} onClose={() => setAgregando(false)} title="Agregar vendedor">

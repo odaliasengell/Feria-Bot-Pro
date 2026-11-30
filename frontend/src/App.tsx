@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import type { Role } from './types';
 import { useAuth } from './context/AuthContext';
 import { FeriaProvider } from './context/FeriaContext';
@@ -50,6 +50,15 @@ const AyudaPanel = lazy(() => import('./pages/Ayuda').then((m) => ({ default: m.
 const Contratar = lazy(() => import('./pages/Contratar'));
 const ResultadoPago = lazy(() => import('./pages/ResultadoPago'));
 
+/** El QR del stand abre /ficha/…: un visitante con sesión la ve dentro de su panel; los demás, en el sitio público. */
+function FichaDeVisitante() {
+  const { session } = useAuth();
+  const { id = '' } = useParams();
+  const { search } = useLocation();
+  if (session?.role === 'visitante') return <Navigate to={`/visitante/empresa/${encodeURIComponent(id)}${search}`} replace />;
+  return <FichaPublica />;
+}
+
 function RequireRole({ role, children }: { role: Role; children: ReactNode }) {
   const { session } = useAuth();
   if (!session || session.role !== role) return <Navigate to={`/ingresar?rol=${role}`} replace />;
@@ -67,7 +76,7 @@ export default function App() {
       <Route path="/registro/:feriaId" element={<RegistroVisitante />} />
       <Route path="/recuperar" element={<RecuperarPassword />} />
       <Route path="/activar" element={<ActivarCuenta />} />
-      <Route path="/ficha/:id" element={<FichaPublica />} />
+      <Route path="/ficha/:id" element={<FichaDeVisitante />} />
       <Route path="/ferias" element={<Ferias />} />
       <Route path="/ferias/:id" element={<FeriaDetalle />} />
       <Route path="/nosotros" element={<Nosotros />} />
@@ -128,6 +137,7 @@ export default function App() {
         <Route index element={<VisitanteTarjeta />} />
         <Route path="ferias" element={<VisitanteFerias />} />
         <Route path="escanear" element={<VisitanteEscanear />} />
+        <Route path="empresa/:id" element={<FichaPublica enPanel />} />
         <Route path="cuenta" element={<VisitanteCuenta />} />
         <Route path="ayuda" element={<AyudaPanel />} />
       </Route>

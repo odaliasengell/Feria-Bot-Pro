@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Check, ChevronRight, FileSpreadsheet, IdCard, Mail, Phone, Plus, Search, Trash2, Users } from 'lucide-react';
+import { Check, FileSpreadsheet, IdCard, Mail, Megaphone, Phone, Plus, Search, Trash2, Users } from 'lucide-react';
+import ListaVistas, { CeldaPrincipal, Etiquetas, SelectorVista, useVista } from '../../components/ListaVistas';
 import type { Feria, Visitante, VisitanteFila } from '../../types';
 import { inscripcionesApi, todasLasPaginas, visitantesApi } from '../../services/api';
 import { useAsync } from '../../lib/useAsync';
@@ -35,6 +36,7 @@ function VisitantesFeria({ feria }: { feria: Feria }) {
   const [viendo, setViendo] = useState<VisitanteFila | null>(null);
   const [tarjeta, setTarjeta] = useState<Visitante | null>(null);
   const [exportando, setExportando] = useState(false);
+  const [vista, setVista] = useVista('org-visitantes', true);
   const toast = useToast();
 
   const filas = data?.items ?? [];
@@ -131,59 +133,49 @@ function VisitantesFeria({ feria }: { feria: Feria }) {
             <button className="btn btn-outline btn-sm" onClick={exportar} disabled={!data?.total || exportando}>
               <FileSpreadsheet size={15} /> {exportando ? 'Exportando…' : 'Excel'}
             </button>
+            <SelectorVista vista={vista} onCambiar={setVista} grupo={{ etiqueta: 'Por cartel', icono: Megaphone }} />
           </div>
           {filas.length === 0 ? (
             <EmptyState icon={<Users />} title={data?.totalFeria ? 'Sin resultados' : 'Aún no hay visitantes inscritos'}>
               {data?.totalFeria ? 'Prueba con otra búsqueda o filtro.' : undefined}
             </EmptyState>
           ) : (
-            <div className="table-scroll">
-              <table className="table table-compacta">
-                <thead>
-                  <tr>
-                    <th>Visitante</th>
-                    <th>Asistencia</th>
-                    <th className="num" title="Empresas que lo registraron">Stands</th>
-                    <th aria-label="Acciones" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {filas.map((v) => (
-                    <tr key={v.id} className="clickable" onClick={() => setViendo(v)}>
-                      <td className="celda-principal">
-                        <div className="cell-person cell-person-1linea">
-                          <Avatar nombre={v.nombre} size={32} />
-                          <div>
-                            <strong>{v.nombre}</strong>
-                            <span>{[v.email, v.telefono].filter(Boolean).join(' · ') || [v.empresa, v.ciudad].filter(Boolean).join(' · ') || '—'}</span>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="nowrap">
-                        {v.asistioEn ? (
-                          <span className="badge tone-teal" title={`Entró: ${fechaHora(v.asistioEn)}`}>
-                            <Check size={13} /> Entró · {horaCorta(v.asistioEn)}
-                          </span>
-                        ) : (
-                          <span className="muted small">Sin entrada</span>
-                        )}
-                      </td>
-                      <td className="num" data-label="Stands">{v.leads}</td>
-                      <td onClick={(e) => e.stopPropagation()}>
-                        <div className="row-actions">
-                          <button className="icon-btn" onClick={() => setTarjeta(v)} aria-label={`Tarjeta de ${v.nombre}`} title="Ver tarjeta con QR">
-                            <IdCard size={17} />
-                          </button>
-                          <button className="icon-btn" onClick={() => setViendo(v)} aria-label={`Detalle de ${v.nombre}`} title="Ver detalle">
-                            <ChevronRight size={18} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ListaVistas
+              vista={vista}
+              items={filas}
+              id={(v) => v.id}
+              abiertoId={viendo?.id}
+              onAbrir={setViendo}
+              etiqueta={(v) => `Ver detalle de ${v.nombre}`}
+              columnas={[
+                {
+                  titulo: 'Visitante',
+                  celda: (v) => (
+                    <CeldaPrincipal
+                      avatar={<Avatar nombre={v.nombre} size={32} />}
+                      titulo={v.nombre}
+                      detalle={[v.telefono, v.email].filter(Boolean).join(' · ') || [v.empresa, v.ciudad].filter(Boolean).join(' · ') || '—'}
+                    />
+                  ),
+                },
+                { titulo: 'Asistencia', celda: (v) => <Asistencia v={v} />, clase: 'nowrap' },
+                { titulo: <span title="Empresas que lo registraron">Stands</span>, celda: (v) => v.leads, clase: 'num', secundaria: true },
+                { titulo: 'Cartel', celda: (v) => <span className="muted small">{v.canal || 'Enlace general'}</span>, secundaria: true },
+              ]}
+              tarjeta={(v) => ({
+                avatar: <Avatar nombre={v.nombre} size={40} />,
+                estado: <Asistencia v={v} />,
+                titulo: v.nombre,
+                subtitulo: v.telefono || v.email || '—',
+                etiquetas: v.empresa || v.ciudad ? <Etiquetas items={[v.empresa, v.ciudad].filter(Boolean) as string[]} /> : undefined,
+                pie: (
+                  <>
+                    <code className="code-mini">{codigoOculto(v.codigo)}</code> · {v.leads} {v.leads === 1 ? 'stand' : 'stands'}
+                  </>
+                ),
+              })}
+              grupo={{ etiqueta: 'Por cartel', de: (v) => v.canal || 'Enlace general' }}
+            />
           )}
           <div className="table-foot muted small">
             <span>
@@ -250,6 +242,7 @@ function VisitantesFeria({ feria }: { feria: Feria }) {
           <DatoPanel etiqueta="Teléfono">{viendo.telefono || '—'}</DatoPanel>
           <DatoPanel etiqueta="Inscrito">{fechaHora(viendo.creadoEn)}</DatoPanel>
           <DatoPanel etiqueta="Entrada">{viendo.asistioEn ? fechaHora(viendo.asistioEn) : 'Aún no entra a la feria'}</DatoPanel>
+          <DatoPanel etiqueta="Cartel">{viendo.canal || 'Enlace general'}</DatoPanel>
           <DatoPanel etiqueta="Stands">
             {viendo.leads === 0 ? 'Ninguna empresa lo registró todavía' : `${viendo.leads} ${viendo.leads === 1 ? 'empresa lo registró' : 'empresas lo registraron'}`}
           </DatoPanel>
@@ -260,6 +253,16 @@ function VisitantesFeria({ feria }: { feria: Feria }) {
         {tarjeta && <TarjetaVisitante visitante={tarjeta} feria={feria} />}
       </Modal>
     </>
+  );
+}
+
+function Asistencia({ v }: { v: VisitanteFila }) {
+  return v.asistioEn ? (
+    <span className="badge tone-teal" title={`Entró: ${fechaHora(v.asistioEn)}`}>
+      <Check size={13} /> Entró · {horaCorta(v.asistioEn)}
+    </span>
+  ) : (
+    <span className="badge tone-gray">Sin entrada</span>
   );
 }
 

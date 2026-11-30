@@ -5,6 +5,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, KeyRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { authApi, type RolConPassword } from '../services/api';
+import { esDesafio, type AuthRespuesta } from '../types';
+import PasoDosPasos from '../components/PasoDosPasos';
 import { Alert, Field } from '../components/ui';
 import CodigoCorreo from '../components/CodigoCorreo';
 import PasswordInput from '../components/PasswordInput';
@@ -28,6 +30,7 @@ export default function RecuperarPassword() {
   const [password, setPassword] = useState('');
   const [confirmar, setConfirmar] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [desafio, setDesafio] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const correo = email.trim().toLowerCase();
   const toast = useToast();
@@ -49,11 +52,21 @@ export default function RecuperarPassword() {
     }
   }
 
-  async function cambiar(codigo: string) {
-    if (!vPass.validar()) throw new Error(errorPassword(password) ?? errorConfirmacion(password, confirmar) ?? 'Revisa la contraseña.');
-    login(await authApi.recuperarCambiar(correo, role, codigo, password));
+  function terminar(auth: AuthRespuesta) {
+    login(auth);
     toast.exito('Contraseña cambiada. ¡Bienvenido de nuevo!');
     navigate(rutaPanel(role));
+  }
+
+  async function cambiar(codigo: string) {
+    if (!vPass.validar()) throw new Error(errorPassword(password) ?? errorConfirmacion(password, confirmar) ?? 'Revisa la contraseña.');
+    const r = await authApi.recuperarCambiar(correo, role, codigo, password);
+    if (esDesafio(r)) {
+      // La contraseña ya cambió; para entrar falta el código de la app.
+      setDesafio(r.desafio);
+      return;
+    }
+    terminar(r);
   }
 
   return (
@@ -72,7 +85,7 @@ export default function RecuperarPassword() {
         <small>Si no recuerdas qué correo usaste, pídelo a la organización de la feria.</small>
       </div>
 
-      <div className="auth-main">
+      <main className="auth-main">
         <Link to={`/ingresar?rol=${role}`} className="back-link">
           <ArrowLeft size={16} /> Volver a ingresar
         </Link>
@@ -83,7 +96,12 @@ export default function RecuperarPassword() {
           {role === 'empresa' ? 'Cuenta de empresa participante' : role === 'superadmin' ? 'Cuenta de FeriaBot Pro' : 'Cuenta de la organización'}
         </p>
 
-        {paso === 'correo' ? (
+        {desafio ? (
+          <>
+            <Alert tone="teal">Tu contraseña ya cambió. Para entrar, falta el código de tu app.</Alert>
+            <PasoDosPasos desafio={desafio} onListo={terminar} onVolver={() => navigate(`/ingresar?rol=${role}`)} />
+          </>
+        ) : paso === 'correo' ? (
           <form data-sin-aviso className="auth-form" onSubmit={pedirCodigo} noValidate>
             <Field label="Correo de tu cuenta" error={vCorreo.error('email')}>
               <input
@@ -142,7 +160,7 @@ export default function RecuperarPassword() {
             </Field>
           </CodigoCorreo>
         )}
-      </div>
+      </main>
     </div>
   );
 }

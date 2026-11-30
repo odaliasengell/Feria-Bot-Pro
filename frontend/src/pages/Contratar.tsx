@@ -50,7 +50,6 @@ export default function Contratar() {
       planes={planes}
       banco={banco}
       tarjetaActiva={metodos.tarjeta}
-      tarjetaDemo={metodos.demo}
       planInicial={planes.some((p) => p.id === planInicial) ? planInicial! : planes[0]!.id}
       periodoInicial={params.get('periodo') === 'anual' ? 'anual' : 'mensual'}
     />
@@ -61,14 +60,12 @@ function Checkout({
   planes,
   banco,
   tarjetaActiva,
-  tarjetaDemo,
   planInicial,
   periodoInicial,
 }: {
   planes: Plan[];
   banco: DatosTransferencia;
   tarjetaActiva: boolean;
-  tarjetaDemo: boolean;
   planInicial: PlanId;
   periodoInicial: Periodo;
 }) {
@@ -116,7 +113,6 @@ function Checkout({
               trampa={trampa}
               banco={banco}
               tarjetaActiva={tarjetaActiva}
-              tarjetaDemo={tarjetaDemo}
               solicitud={solicitud}
               setSolicitud={setSolicitud}
               onEditarDatos={() => {
@@ -248,7 +244,6 @@ function PasoPago({
   trampa,
   banco,
   tarjetaActiva,
-  tarjetaDemo,
   solicitud,
   setSolicitud,
   onEditarDatos,
@@ -261,7 +256,6 @@ function PasoPago({
   trampa: string;
   banco: DatosTransferencia;
   tarjetaActiva: boolean;
-  tarjetaDemo: boolean;
   solicitud: SolicitudCreada | null;
   setSolicitud: (s: SolicitudCreada | null) => void;
   onEditarDatos: () => void;
@@ -329,7 +323,7 @@ function PasoPago({
             <span className="ck-radio" aria-hidden />
             <span className="ck-metodo-texto">
               <strong>Tarjeta de débito o crédito</strong>
-              <span>{!tarjetaActiva ? 'Próximamente' : tarjetaDemo ? 'Modo demostración · no se cobra' : 'Pago seguro con PayPhone'}</span>
+              <span>{tarjetaActiva ? 'Pago seguro con PayPhone' : 'Próximamente'}</span>
             </span>
             <MarcasAceptadas />
           </button>

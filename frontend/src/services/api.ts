@@ -5,6 +5,7 @@
  * El token de sesión se envía como `Authorization: Bearer <token>`.
  */
 import type {
+  RespuestaIngreso,
   AsistenciaRespuesta,
   AuthRespuesta,
   Calificacion,
@@ -176,10 +177,17 @@ async function oNull<T>(p: Promise<T>): Promise<T | null> {
 export type RolConPassword = 'empresa' | 'organizador' | 'superadmin';
 
 export const authApi = {
-  organizador: (email: string, password: string) => pedir<AuthRespuesta>('POST', '/auth/organizador', { email, password }),
-  empresa: (email: string, password: string) => pedir<AuthRespuesta>('POST', '/auth/empresa', { email, password }),
+  organizador: (email: string, password: string) => pedir<RespuestaIngreso>('POST', '/auth/organizador', { email, password }),
+  empresa: (email: string, password: string) => pedir<RespuestaIngreso>('POST', '/auth/empresa', { email, password }),
   /** Equipo de FeriaBot Pro. */
-  superadmin: (email: string, password: string) => pedir<AuthRespuesta>('POST', '/auth/superadmin', { email, password }),
+  superadmin: (email: string, password: string) => pedir<RespuestaIngreso>('POST', '/auth/superadmin', { email, password }),
+  /** Segundo paso del ingreso: el código de la app autenticadora (o uno de respaldo). */
+  dosPasos: (desafio: string, codigo: string) => pedir<AuthRespuesta>('POST', '/auth/2fa', { desafio, codigo }),
+  /** Verificación en dos pasos desde Mi cuenta. */
+  dosPasosIniciar: (password: string) => pedir<{ secreto: string; uri: string }>('POST', '/auth/2fa/iniciar', { password }),
+  dosPasosActivar: (codigo: string) => pedir<{ codigos: string[] }>('POST', '/auth/2fa/activar', { codigo }),
+  dosPasosRespaldo: (password: string) => pedir<{ codigos: string[] }>('POST', '/auth/2fa/respaldo', { password }),
+  dosPasosDesactivar: (password: string) => pedir<void>('POST', '/auth/2fa/desactivar', { password }),
   /** Ingreso con el código de la tarjeta o el contenido del QR. */
   visitante: (codigo: string) => pedir<AuthRespuesta>('POST', '/auth/visitante', { codigo }),
   /** Envía un código de 6 dígitos al correo, para registrarse o para ingresar. */
@@ -194,7 +202,7 @@ export const authApi = {
     pedir<{ email: string; minutos: number }>('POST', '/auth/recuperar/enviar-codigo', { email, role }),
   /** Cambia la contraseña con el código recibido y devuelve la sesión iniciada. */
   recuperarCambiar: (email: string, role: RolConPassword, codigo: string, password: string) =>
-    pedir<AuthRespuesta>('POST', '/auth/recuperar/cambiar', { email, role, codigo, password }),
+    pedir<RespuestaIngreso>('POST', '/auth/recuperar/cambiar', { email, role, codigo, password }),
   yo: () => pedir<Session>('GET', '/auth/me'),
   /** Alarga la sesión mientras la persona está activa (el personal se cierra tras unos minutos sin actividad). */
   renovar: () => pedir<AuthRespuesta>('POST', '/auth/renovar'),
@@ -245,6 +253,12 @@ export const feriasApi = {
   /** Control de acceso: registra la entrada del visitante (código de la tarjeta o contenido del QR). */
   registrarAsistencia: (feriaId: string, codigo: string) =>
     pedir<AsistenciaRespuesta>('POST', `/ferias/${encodeURIComponent(feriaId)}/asistencia`, { codigo }),
+  /** Para la puerta sin internet: inscritos (código, nombre, empresa) y si ya entraron. */
+  listaAcceso: (feriaId: string) =>
+    pedir<{ codigo: string; nombre: string; empresa?: string | null; asistioEn?: string | null }[]>('GET', `/ferias/${encodeURIComponent(feriaId)}/acceso/lista`),
+  /** Entradas registradas sin conexión, con la hora real del escaneo. */
+  asistenciaLote: (feriaId: string, entradas: { codigo: string; en: string }[]) =>
+    pedir<{ registradas: number; yaRegistradas: number; noEncontradas: string[] }>('POST', `/ferias/${encodeURIComponent(feriaId)}/asistencia/lote`, { entradas }),
 
   /** Borra también sus empresas, leads e inscripciones. Las cuentas de visitante se conservan. */
   /** `borrarVisitantes`: borra también las cuentas de quienes solo estaban inscritos en esta feria. */
@@ -284,6 +298,8 @@ export const empresasApi = {
 
   /** Envía a la empresa el enlace para crear su contraseña (vence en 7 días). */
   invitar: (id: string) => pedir<void>('POST', `/empresas/${encodeURIComponent(id)}/invitacion`),
+  /** Organizador: la empresa perdió su teléfono y sus códigos de respaldo. */
+  quitarDosPasos: (id: string) => pedir<void>('DELETE', `/empresas/${encodeURIComponent(id)}/dos-pasos`),
 
   actualizar: (id: string, cambios: Partial<Omit<NuevaEmpresa, 'feriaId'>>) =>
     pedir<Empresa>('PATCH', `/empresas/${encodeURIComponent(id)}`, cambios),
@@ -405,6 +421,9 @@ export const leadsApi = {
   /** Una empresa guarda (o actualiza) la calificación de un visitante escaneado. */
   guardar: (empresaId: string, visitanteId: string, calificacion: Calificacion, nota: string) =>
     pedir<LeadDetalle>('PUT', '/leads', { empresaId, visitanteId, calificacion, nota }),
+  /** Contactos guardados sin conexión (solo con el código de la tarjeta), al volver internet. */
+  sinConexion: (leads: { codigo: string; calificacion: Calificacion; nota: string; en: string }[]) =>
+    pedir<{ codigo: string; ok: boolean; nombre?: string | null; error?: string | null }[]>('POST', '/leads/sin-conexion', { leads }),
 };
 
 export interface FiltroLeads {
@@ -449,6 +468,8 @@ export const adminApi = {
     pedir<OrganizadorAdmin>('PATCH', `/admin/organizadores/${encodeURIComponent(id)}`, cambios),
   /** Envía al organizador el enlace para crear su contraseña (vence en 7 días). */
   invitarOrganizador: (id: string) => pedir<void>('POST', `/admin/organizadores/${encodeURIComponent(id)}/invitacion`),
+  /** Perdió el teléfono y sus códigos de respaldo: vuelve a entrar solo con su contraseña. */
+  quitarDosPasosOrganizador: (id: string) => pedir<void>('DELETE', `/admin/organizadores/${encodeURIComponent(id)}/dos-pasos`),
   /** Sin ferias, directo. Con ferias: la cuenta debe estar suspendida y `confirmar` = su nombre. */
   eliminarOrganizador: (id: string, confirmar = '', borrarVisitantes = true) =>
     pedir<{ visitantesBorrados: number }>('DELETE', `/admin/organizadores/${encodeURIComponent(id)}`, undefined, {
@@ -459,6 +480,7 @@ export const adminApi = {
   crearUsuario: (datos: { nombre: string; email: string; rol: RolEquipo }) => pedir<SuperAdminUsuario>('POST', '/admin/usuarios', datos),
   cambiarRolUsuario: (id: string, rol: RolEquipo) => pedir<SuperAdminUsuario>('PATCH', `/admin/usuarios/${encodeURIComponent(id)}`, { rol }),
   invitarUsuario: (id: string) => pedir<void>('POST', `/admin/usuarios/${encodeURIComponent(id)}/invitacion`),
+  quitarDosPasosUsuario: (id: string) => pedir<void>('DELETE', `/admin/usuarios/${encodeURIComponent(id)}/dos-pasos`),
   eliminarUsuario: (id: string) => pedir<void>('DELETE', `/admin/usuarios/${encodeURIComponent(id)}`),
   guardarTransferencia: (datos: DatosTransferencia) => pedir<DatosTransferencia>('PUT', '/admin/pago/transferencia', datos),
   solicitudes: (estado?: EstadoSolicitud) => pedir<SolicitudPlan[]>('GET', '/admin/solicitudes', undefined, { estado }),
@@ -520,9 +542,6 @@ export const planesApi = {
   transferencia: () => pedir<DatosTransferencia>('GET', '/pago/transferencia'),
   /** Formas de pago activas (la tarjeta, si PayPhone está configurado). */
   metodos: () => pedir<MetodosPago>('GET', '/pago/metodos'),
-  /** Solo modo demostración: simula el pago en la cajita y devuelve lo que PayPhone pondría en la URL de respuesta. */
-  pagarDemo: (datos: { clientTransactionId: string; aprobado: boolean; marca: string; ultimos: string }) =>
-    pedir<{ id: number; clientTransactionId: string }>('POST', '/pagos/demo/pagar', datos),
   /** Al volver de PayPhone: el backend confirma el pago con PayPhone y, si está aprobado, crea la cuenta. */
   confirmarPago: (id: number, clientTransactionId: string) =>
     pedir<ResultadoPago>('POST', '/pagos/payphone/confirmar', { id, clientTransactionId }),
@@ -535,9 +554,6 @@ export const miPlanApi = {
   obtener: () => pedir<MiPlan>('GET', '/mi-plan'),
 };
 
-export const demoApi = {
-  reiniciar: () => pedir<void>('POST', '/demo/reiniciar'),
-};
 
 export const politicaApi = {
   /** Versión vigente de la política de privacidad y tratamiento de datos. */

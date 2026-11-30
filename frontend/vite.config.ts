@@ -32,6 +32,16 @@ function cspEnProduccion(): Plugin {
     transformIndexHtml: () => [
       { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: CSP }, injectTo: 'head-prepend' },
     ],
+    // La misma política como cabecera para nginx (Docker): la cabecera también cubre frame-ancestors y la ven las
+    // herramientas que revisan cabeceras. El Dockerfile la mueve a /etc/nginx y la quita de la carpeta pública.
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'nginx-csp.conf',
+        source: `add_header Content-Security-Policy "${CSP}; frame-ancestors 'none'" always;
+`,
+      });
+    },
   };
 }
 

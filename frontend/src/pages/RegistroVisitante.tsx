@@ -53,7 +53,7 @@ export default function RegistroVisitante() {
         </small>
       </div>
 
-      <div className="auth-main">
+      <main className="auth-main">
         <Link to="/" className="back-link">
           <ArrowLeft size={16} /> Volver al inicio
         </Link>
@@ -74,7 +74,7 @@ export default function RegistroVisitante() {
         ) : (
           <ElegirFeria ferias={data ?? []} onElegir={setElegida} />
         )}
-      </div>
+      </main>
     </div>
   );
 }

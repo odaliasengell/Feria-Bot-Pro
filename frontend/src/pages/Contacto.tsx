@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Check, Clock, Facebook, Instagram, Linkedin, Mail, MapPin, MessageCircle, Music2, Send } from 'lucide-react';
+import { Check, Clock, Mail, MapPin, MessageCircle, Send } from 'lucide-react';
 import type { AsuntoContacto, NuevoMensajeContacto } from '../types';
 import PaginaSitio from '../components/SitioLayout';
 import AceptoPolitica from '../components/AceptoPolitica';
+import { redesCon } from '../components/IconosRedes';
 import { Alert, Field } from '../components/ui';
 import { contactoApi } from '../services/api';
 import { mensajeError } from '../context/ToastContext';
@@ -26,14 +27,7 @@ export default function Contacto() {
   const [params] = useSearchParams();
   const inicial = (params.get('asunto') as AsuntoContacto) || 'otro';
 
-  const redes = datos
-    ? [
-        { url: datos.instagram, label: 'Instagram', icon: Instagram },
-        { url: datos.facebook, label: 'Facebook', icon: Facebook },
-        { url: datos.linkedin, label: 'LinkedIn', icon: Linkedin },
-        { url: datos.tiktok, label: 'TikTok', icon: Music2 },
-      ].filter((r) => r.url)
-    : [];
+  const redes = redesCon(datos);
 
   return (
     <PaginaSitio>
@@ -42,9 +36,10 @@ export default function Contacto() {
           <span className="lp-eyebrow">Contacto</span>
           <h1>Hablemos de tu próxima feria.</h1>
           <p className="lp-lead">Te mostramos FeriaBot Pro con tu propio evento, resolvemos dudas de planes o te ayudamos con tu cuenta.</p>
-          <ul className="contacto-canales">
-            {datos?.whatsapp && (
-              <li>
+          {/* Lo que se puede pulsar (WhatsApp, correo) va en tarjetas; horario y ciudad son solo datos. */}
+          {(datos?.whatsapp || datos?.email) && (
+            <div className="contacto-canales">
+              {datos?.whatsapp && (
                 <a href={`https://wa.me/${numeroWhatsapp(datos.whatsapp)}`} target="_blank" rel="noopener noreferrer" className="contacto-canal">
                   <span className="lp-icono">
                     <MessageCircle size={20} />
@@ -54,49 +49,40 @@ export default function Contacto() {
                     <small>{datos.whatsapp}</small>
                   </span>
                 </a>
-              </li>
-            )}
-            {datos?.email && (
-              <li>
+              )}
+              {datos?.email && (
                 <a href={`mailto:${datos.email}`} className="contacto-canal">
                   <span className="lp-icono">
                     <Mail size={20} />
                   </span>
                   <span>
-                    <strong>Correo comercial</strong>
+                    <strong>Correo</strong>
                     <small>{datos.email}</small>
                   </span>
                 </a>
-              </li>
-            )}
-            {datos?.horario && (
-              <li className="contacto-canal">
-                <span className="lp-icono">
-                  <Clock size={20} />
-                </span>
-                <span>
-                  <strong>Horario de atención</strong>
-                  <small>{datos.horario}</small>
-                </span>
-              </li>
-            )}
-            {datos?.ciudad && (
-              <li className="contacto-canal">
-                <span className="lp-icono">
-                  <MapPin size={20} />
-                </span>
-                <span>
-                  <strong>Ubicación</strong>
-                  <small>{datos.ciudad}</small>
-                </span>
-              </li>
-            )}
-          </ul>
+              )}
+            </div>
+          )}
+          {(datos?.horario || datos?.ciudad) && (
+            <ul className="contacto-datos">
+              {datos?.horario && (
+                <li>
+                  <Clock size={17} /> {datos.horario}
+                </li>
+              )}
+              {datos?.ciudad && (
+                <li>
+                  <MapPin size={17} /> {datos.ciudad}
+                </li>
+              )}
+            </ul>
+          )}
           {redes.length > 0 && (
             <div className="contacto-redes">
+              <span>Síguenos</span>
               {redes.map((r) => (
-                <a key={r.label} href={r.url} target="_blank" rel="noopener noreferrer" className="btn btn-outline btn-sm">
-                  <r.icon size={16} /> {r.label}
+                <a key={r.k} href={r.url} target="_blank" rel="noopener noreferrer" aria-label={r.label} title={r.label}>
+                  <r.icon size={18} />
                 </a>
               ))}
             </div>
@@ -178,7 +164,7 @@ function Formulario({ asuntoInicial }: { asuntoInicial: AsuntoContacto }) {
           </select>
         </Field>
         <Field label="Mensaje" full error={v.error('mensaje')}>
-          <textarea className="input" rows={5} value={f.mensaje} onChange={set('mensaje')} {...props('mensaje')} maxLength={2000} placeholder="Ej. Organizamos una feria de 80 empresas en marzo y queremos ver cómo funciona el registro con QR." />
+          <textarea className="input" rows={4} value={f.mensaje} onChange={set('mensaje')} {...props('mensaje')} maxLength={2000} placeholder="Ej. Organizamos una feria de 80 empresas en marzo y queremos ver cómo funciona el registro con QR." />
         </Field>
       </div>
       {/* Campo trampa: oculto para las personas; los bots suelen llenarlo. */}

@@ -20,7 +20,10 @@ const ToastContext = createContext<ToastValue | null>(null);
 const DURACION: Record<TipoAviso, number> = { exito: 4000, info: 4500, error: 6500 };
 const ICONOS = { exito: CheckCircle2, error: AlertTriangle, info: Info };
 
-/** Avisos emergentes (abajo a la derecha; en el celular, sobre la barra inferior). */
+/**
+ * Avisos emergentes arriba (centrados), el más nuevo primero. Una barra muestra cuánto le queda; con el puntero o el
+ * foco encima se detiene, para alcanzar a leerlo. Se cierra solo al terminar la barra (evento `animationend`).
+ */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [avisos, setAvisos] = useState<Aviso[]>([]);
   const siguiente = useRef(1);
@@ -31,10 +34,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (tipo: TipoAviso, texto: string) => {
       const id = siguiente.current++;
       // Como mucho 4 a la vez: el más viejo se va.
-      setAvisos((a) => [...a.slice(-3), { id, tipo, texto }]);
-      window.setTimeout(() => cerrar(id), DURACION[tipo]);
+      setAvisos((a) => [{ id, tipo, texto }, ...a.slice(0, 3)]);
     },
-    [cerrar],
+    [],
   );
 
   const value = useMemo<ToastValue>(
@@ -54,11 +56,19 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           const Icono = ICONOS[a.tipo];
           return (
             <div key={a.id} className={`toast toast-${a.tipo}`} role={a.tipo === 'error' ? 'alert' : 'status'}>
-              <Icono size={18} className="toast-icon" />
+              <span className="toast-icon">
+                <Icono size={18} />
+              </span>
               <span className="toast-texto">{a.texto}</span>
               <button type="button" className="toast-cerrar" onClick={() => cerrar(a.id)} aria-label="Cerrar aviso">
                 <X size={15} />
               </button>
+              <span
+                className="toast-tiempo"
+                style={{ animationDuration: `${DURACION[a.tipo]}ms` }}
+                onAnimationEnd={() => cerrar(a.id)}
+                aria-hidden
+              />
             </div>
           );
         })}

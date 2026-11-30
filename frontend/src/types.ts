@@ -90,6 +90,8 @@ export interface Empresa {
   creadoEn: string;
   /** Ya creó su contraseña con el enlace de invitación (solo lo recibe quien administra la empresa). */
   accesoActivo?: boolean;
+  /** Tiene la verificación en dos pasos activa. */
+  dosPasos?: boolean;
 }
 
 export interface Visitante {
@@ -195,6 +197,9 @@ export interface MiCuenta {
   sesionDesde: string | null;
   /** Sesiones abiertas en otros equipos (sin contar esta). */
   otrasSesiones: number;
+  /** Verificación en dos pasos activa y cuántos códigos de respaldo quedan. */
+  dosPasos: boolean;
+  respaldosRestantes: number;
 }
 
 export interface Session {
@@ -230,11 +235,23 @@ export interface AuthRespuesta {
   session: Session;
 }
 
+/** Contraseña correcta, pero la cuenta tiene verificación en dos pasos: falta el código de la app. */
+export interface DesafioDosPasos {
+  requiereDosPasos: true;
+  desafio: string;
+}
+
+export type RespuestaIngreso = AuthRespuesta | DesafioDosPasos;
+
+export function esDesafio(r: RespuestaIngreso): r is DesafioDosPasos {
+  return 'requiereDosPasos' in r && r.requiereDosPasos === true;
+}
+
 export type NuevaFeria = Pick<
   Feria,
   'nombre' | 'descripcion' | 'lugar' | 'rubro' | 'portada' | 'portadaAlt' | 'fechaInicio' | 'fechaFin' | 'inscripcionesAbiertas' | 'aforo'
 >;
-export type NuevaEmpresa = Omit<Empresa, 'id' | 'creadoEn' | 'accesoActivo'>;
+export type NuevaEmpresa = Omit<Empresa, 'id' | 'creadoEn' | 'accesoActivo' | 'dosPasos'>;
 export type NuevoVisitante = Omit<Visitante, 'id' | 'codigo' | 'creadoEn'>;
 
 /** Textos legales estáticos servidos por el backend (GET /legal/:slug). */
@@ -355,6 +372,8 @@ export interface OrganizadorAdmin extends OrganizadorCuenta {
   /** Notas internas del Super Administrador. */
   notas: string;
   uso: UsoPlan;
+  /** Tiene la verificación en dos pasos activa. */
+  dosPasos: boolean;
 }
 
 /** Datos para crear o editar un organizador (la contraseña es obligatoria solo al crear). */
@@ -410,6 +429,7 @@ export interface SuperAdminUsuario {
   rol: RolEquipo;
   /** Ya creó su contraseña con el enlace. */
   accesoActivo: boolean;
+  dosPasos: boolean;
   creadoEn: string;
 }
 
@@ -464,8 +484,6 @@ export interface SolicitudCreada {
 export interface MetodosPago {
   transferencia: boolean;
   tarjeta: boolean;
-  /** La tarjeta funciona en modo demostración (sin PayPhone real). */
-  demo: boolean;
 }
 
 /** POST /pagos/payphone/confirmar */
@@ -518,6 +536,7 @@ export interface FeriaAdmin extends Feria {
 export interface VisitanteAdminFila extends Visitante {
   /** En cuántas ferias está inscrito. */
   ferias: number;
+  feriasNombres?: string[];
 }
 
 export interface InscripcionAdmin {

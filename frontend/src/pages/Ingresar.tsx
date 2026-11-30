@@ -3,7 +3,8 @@ import Isotipo from '../components/Isotipo';
 import { rutaPanel } from '../lib/utils';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, IdCard, LayoutDashboard, Store } from 'lucide-react';
-import type { Role } from '../types';
+import { esDesafio, type AuthRespuesta, type Role } from '../types';
+import PasoDosPasos from '../components/PasoDosPasos';
 import { MOTIVO_SALIDA, useAuth } from '../context/AuthContext';
 import { authApi } from '../services/api';
 import { Alert, Field } from '../components/ui';
@@ -51,12 +52,19 @@ export default function Ingresar() {
   const [enviando, setEnviando] = useState(false);
   /** Correo del visitante al que se envió el código para ingresar. */
   const [correoPendiente, setCorreoPendiente] = useState<string | null>(null);
+  /** Contraseña correcta de una cuenta con verificación en dos pasos: falta el código de la app. */
+  const [desafio, setDesafio] = useState<string | null>(null);
   const esVisitante = rol === 'visitante';
   const v = useValidacion({
     codigo: esVisitante ? errorCodigoTarjeta(codigo) : null,
     email: esVisitante ? null : errorEmail(email),
     password: esVisitante || password ? null : 'Escribe tu contraseña.',
   });
+
+  function entrarCon(auth: AuthRespuesta) {
+    login(auth);
+    navigate(rol === 'visitante' ? destinoVisitante : rutaPanel(rol));
+  }
 
   async function entrar(e: FormEvent) {
     e.preventDefault();
@@ -78,8 +86,11 @@ export default function Ingresar() {
           : rol === 'empresa'
             ? await authApi.empresa(email.trim(), password)
             : await authApi.visitante(codigo.trim());
-      login(auth);
-      navigate(rol === 'visitante' ? destinoVisitante : rutaPanel(rol));
+      if (esDesafio(auth)) {
+        setDesafio(auth.desafio);
+        return;
+      }
+      entrarCon(auth);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo ingresar');
     } finally {
@@ -103,7 +114,7 @@ export default function Ingresar() {
         <small>Visitantes: con el código de su tarjeta. Organización y empresas: con su correo y contraseña.</small>
       </div>
 
-      <div className="auth-main">
+      <main className="auth-main">
         <Link to="/" className="back-link">
           <ArrowLeft size={16} /> Volver al inicio
         </Link>
@@ -122,6 +133,7 @@ export default function Ingresar() {
                 setRol(r.id);
                 setError(null);
                 setCorreoPendiente(null);
+                setDesafio(null);
                 v.reiniciar();
               }}
             >
@@ -137,7 +149,16 @@ export default function Ingresar() {
         )}
         {motivo === 'vencida' && <Alert tone="blue">Tu sesión venció. Vuelve a ingresar para continuar.</Alert>}
 
-        {rol === 'visitante' && correoPendiente ? (
+        {desafio ? (
+          <PasoDosPasos
+            desafio={desafio}
+            onListo={entrarCon}
+            onVolver={() => {
+              setDesafio(null);
+              setPassword('');
+            }}
+          />
+        ) : rol === 'visitante' && correoPendiente ? (
           <CodigoCorreo
             email={correoPendiente}
             mensaje={
@@ -212,7 +233,7 @@ export default function Ingresar() {
           </button>
         </form>
         )}
-      </div>
+      </main>
     </div>
   );
 }

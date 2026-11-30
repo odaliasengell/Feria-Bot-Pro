@@ -4,7 +4,6 @@ import {
   Briefcase,
   CalendarDays,
   CalendarPlus,
-  ChevronRight,
   Pause,
   Pencil,
   Play,
@@ -12,7 +11,9 @@ import {
   Search,
   Send,
   Trash2,
+  Layers,
 } from 'lucide-react';
+import { useQuitarDosPasos } from '../../lib/useQuitarDosPasos';
 import type { DatosOrganizador, EstadoCuenta, OrganizadorAdmin, Plan, PlanId } from '../../types';
 import { adminApi } from '../../services/api';
 import { useAsync } from '../../lib/useAsync';
@@ -25,6 +26,7 @@ import { errorEmail, errorNombre, errorRuc, errorTelefono, errorUrl, limpiarRuc 
 import { useValidacion } from '../../lib/useValidacion';
 import { Alert, Avatar, EmptyState, Field, Loader, Modal, PageHeader } from '../../components/ui';
 import PanelLateral, { DatoPanel } from '../../components/PanelLateral';
+import ListaVistas, { CeldaPrincipal, SelectorVista, useVista } from '../../components/ListaVistas';
 import UsoBarra from '../../components/UsoBarra';
 import Paginacion from '../../components/Paginacion';
 import { paginaDe, usePaginado } from '../../lib/usePaginado';
@@ -59,6 +61,7 @@ export default function AdminOrganizadores() {
   const [estado, setEstado] = useState<EstadoCuenta | ''>('');
   const [plan, setPlan] = useState<PlanId | ''>('');
   const [viendo, setViendo] = useState<OrganizadorAdmin | null>(null);
+  const [vista, setVista] = useVista('admin-organizadores', true);
   const [editando, setEditando] = useState<OrganizadorAdmin | 'nuevo' | null>(params.get('nuevo') ? 'nuevo' : null);
   const { pagina, setPagina, porPagina, setPorPagina } = usePaginado([q, estado, plan], 10);
   const toast = useToast();
@@ -137,6 +140,8 @@ export default function AdminOrganizadores() {
     }
   }
 
+  const quitarDosPasos = useQuitarDosPasos();
+
   async function invitar(o: OrganizadorAdmin) {
     try {
       await adminApi.invitarOrganizador(o.id);
@@ -199,7 +204,8 @@ export default function AdminOrganizadores() {
         </Alert>
       ) : (
         <>
-          <div className="toolbar toolbar-suelta">
+          <div className="table-card">
+          <div className="toolbar">
             <div className="search">
               <Search size={17} />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por nombre, RUC, correo, ciudad…" aria-label="Buscar organizadores" />
@@ -222,6 +228,7 @@ export default function AdminOrganizadores() {
                 </option>
               ))}
             </select>
+            <SelectorVista vista={vista} onCambiar={setVista} grupo={{ etiqueta: 'Por plan', icono: Layers }} />
           </div>
 
           {filtrados.length === 0 ? (
@@ -235,55 +242,54 @@ export default function AdminOrganizadores() {
               )}
             </EmptyState>
           ) : (
-            <div className="table-card">
-              <div className="table-scroll">
-                <table className="table table-compacta">
-                  <thead>
-                    <tr>
-                      <th>Organizador</th>
-                      <th>Plan</th>
-                      <th>Vigencia</th>
-                      <th>Ferias activas</th>
-                      <th aria-label="Ver detalle" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {paginaDe(filtrados, pagina, porPagina).map((o) => {
-                      const plan = planDe(o.plan);
-                      const dias = diasHasta(o.planFin);
-                      const est = ESTADO_CUENTA[o.estado];
-                      return (
-                        <tr key={o.id} className={`clickable ${o.activo ? '' : 'fila-apagada'}`} onClick={() => setViendo(o)}>
-                          <td className="celda-principal">
-                            <div className="cell-person cell-person-1linea">
-                              <Avatar nombre={o.nombre} size={32} square />
-                              <div>
-                                <strong>{o.nombre}</strong>
-                                <span>{[o.email, o.ciudad].filter(Boolean).join(' · ')}</span>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="nowrap">
-                            <span className={`badge tone-${PLAN_TONO[o.plan]}`}>{plan?.nombre ?? o.plan}</span>
-                          </td>
-                          <td className="nowrap">
-                            <span className={`badge tone-${est.tone}`}>{est.label}</span>
-                            <div className={`small ${dias != null && dias < 0 ? 'texto-rojo' : dias != null && dias <= 15 ? 'texto-naranja' : 'muted'}`}>
-                              {textoVencimiento(dias)}
-                            </div>
-                          </td>
-                          <td className="celda-uso" data-label="Ferias activas">{plan ? <UsoBarra etiqueta="" usado={o.uso.feriasActivas} limite={plan.ferias} compacta /> : '—'}</td>
-                          <td className="celda-flecha">
-                            <ChevronRight size={18} />
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <ListaVistas
+              vista={vista}
+              items={paginaDe(filtrados, pagina, porPagina)}
+              id={(o) => o.id}
+              abiertoId={viendo?.id}
+              onAbrir={setViendo}
+              etiqueta={(o) => `Ver detalle de ${o.nombre}`}
+              columnas={[
+                {
+                  titulo: 'Organizador',
+                  celda: (o) => <CeldaPrincipal avatar={<Avatar nombre={o.nombre} size={32} square />} titulo={o.nombre} detalle={[o.email, o.ciudad].filter(Boolean).join(' · ')} />,
+                },
+                { titulo: 'Plan', celda: (o) => <span className={`badge tone-${PLAN_TONO[o.plan]}`}>{planDe(o.plan)?.nombre ?? o.plan}</span>, clase: 'nowrap' },
+                { titulo: 'Vigencia', celda: (o) => <Vigencia o={o} />, clase: 'nowrap', secundaria: true },
+                {
+                  titulo: 'Ferias activas',
+                  celda: (o) => {
+                    const pl = planDe(o.plan);
+                    return pl ? <UsoBarra etiqueta="" usado={o.uso.feriasActivas} limite={pl.ferias} compacta /> : '—';
+                  },
+                  clase: 'celda-uso',
+                  secundaria: true,
+                },
+              ]}
+              tarjeta={(o) => ({
+                avatar: <Avatar nombre={o.nombre} size={40} square />,
+                estado: <span className={`badge tone-${ESTADO_CUENTA[o.estado].tone}`}>{ESTADO_CUENTA[o.estado].label}</span>,
+                titulo: o.nombre,
+                subtitulo: [o.email, o.ciudad].filter(Boolean).join(' · '),
+                etiquetas: (
+                  <span className="lv-etiquetas">
+                    <span className={`badge tone-${PLAN_TONO[o.plan]}`}>Plan {planDe(o.plan)?.nombre ?? o.plan}</span>
+                    {o.dosPasos && <span className="badge tone-teal">2 pasos</span>}
+                  </span>
+                ),
+                pie: `${o.uso.feriasActivas} ${o.uso.feriasActivas === 1 ? 'feria activa' : 'ferias activas'} · ${textoVencimiento(diasHasta(o.planFin))}`,
+              })}
+              grupo={{
+                etiqueta: 'Por plan',
+                de: (o) => `Plan ${planDe(o.plan)?.nombre ?? o.plan}`,
+                orden: planes.map((pl) => `Plan ${pl.nombre}`),
+              }}
+            />
           )}
+          <div className="table-foot muted small">
+            <span>
+              {filtrados.length} {filtrados.length === 1 ? 'organizador' : 'organizadores'}
+            </span>
           <Paginacion
             pagina={pagina}
             porPagina={porPagina}
@@ -293,6 +299,8 @@ export default function AdminOrganizadores() {
             opciones={[10, 25, 50]}
             etiqueta="organizadores"
           />
+          </div>
+          </div>
         </>
       )}
 
@@ -306,6 +314,7 @@ export default function AdminOrganizadores() {
           onRenovar={() => renovar(organizadores.find((x) => x.id === viendo.id) ?? viendo)}
           onEliminar={() => eliminar(organizadores.find((x) => x.id === viendo.id) ?? viendo)}
           onInvitar={() => invitar(organizadores.find((x) => x.id === viendo.id) ?? viendo)}
+          onQuitarDosPasos={() => quitarDosPasos(viendo.nombre, () => adminApi.quitarDosPasosOrganizador(viendo.id), recargar)}
         />
       )}
 
@@ -421,6 +430,7 @@ function PanelOrganizador({
   onRenovar,
   onEliminar,
   onInvitar,
+  onQuitarDosPasos,
 }: {
   o: OrganizadorAdmin;
   plan?: Plan;
@@ -430,6 +440,7 @@ function PanelOrganizador({
   onRenovar: () => void;
   onEliminar: () => void;
   onInvitar: () => void;
+  onQuitarDosPasos: () => void;
 }) {
   const est = ESTADO_CUENTA[o.estado];
   const vigentes = o.uso.ferias.filter((f) => f.estado !== 'finalizada');
@@ -478,6 +489,18 @@ function PanelOrganizador({
         <div className={`small ${dias != null && dias < 0 ? 'texto-rojo' : dias != null && dias <= 15 ? 'texto-naranja' : 'muted'}`}>{textoVencimiento(dias)}</div>
       </DatoPanel>
       {o.notas && <DatoPanel etiqueta="Notas">{o.notas}</DatoPanel>}
+      <DatoPanel etiqueta="Verificación en dos pasos">
+        {o.dosPasos ? (
+          <span className="row-gap">
+            <span className="badge tone-teal">Activa</span>
+            <button type="button" className="btn-link" onClick={onQuitarDosPasos}>
+              Quitar (perdió su teléfono)
+            </button>
+          </span>
+        ) : (
+          <span className="muted">No la activó</span>
+        )}
+      </DatoPanel>
 
       {plan && (
         <div className="panel-seccion">
@@ -695,5 +718,16 @@ function FormOrganizador({
         </div>
       </div>
     </form>
+  );
+}
+
+function Vigencia({ o }: { o: OrganizadorAdmin }) {
+  const est = ESTADO_CUENTA[o.estado];
+  const dias = diasHasta(o.planFin);
+  return (
+    <>
+      <span className={`badge tone-${est.tone}`}>{est.label}</span>
+      <div className={`small ${dias != null && dias < 0 ? 'texto-rojo' : dias != null && dias <= 15 ? 'texto-naranja' : 'muted'}`}>{textoVencimiento(dias)}</div>
+    </>
   );
 }

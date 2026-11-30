@@ -19,4 +19,6 @@ FROM nginx:1.27-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY nginx-seguridad.conf /etc/nginx/feriabot/seguridad.conf
 COPY --from=build /app/dist /usr/share/nginx/html
+# Content-Security-Policy completa (la genera el build desde vite.config.ts): a la config de nginx, no a lo público.
+RUN mv /usr/share/nginx/html/nginx-csp.conf /etc/nginx/feriabot/csp.conf
 EXPOSE 80

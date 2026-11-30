@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { ArrowRight, ChevronDown, Facebook, IdCard, Instagram, LayoutDashboard, Linkedin, Menu, Music2, Store, X } from 'lucide-react';
+import { ArrowRight, ChevronDown, IdCard, LayoutDashboard, Menu, Store, X } from 'lucide-react';
+import { redesCon } from './IconosRedes';
 import Isotipo from './Isotipo';
 import { useAuth } from '../context/AuthContext';
 import { rutaPanel } from '../lib/utils';
@@ -150,14 +151,7 @@ export function SitioEncabezado() {
 
 export function SitioPie() {
   const contacto = useContacto();
-  const redes = contacto
-    ? [
-        { url: contacto.instagram, label: 'Instagram', icon: Instagram },
-        { url: contacto.facebook, label: 'Facebook', icon: Facebook },
-        { url: contacto.linkedin, label: 'LinkedIn', icon: Linkedin },
-        { url: contacto.tiktok, label: 'TikTok', icon: Music2 },
-      ].filter((r) => r.url)
-    : [];
+  const redes = redesCon(contacto);
 
   return (
     <footer className="landing-foot">

@@ -32,7 +32,8 @@ export default function FeriaDetalle() {
     window.scrollTo(0, 0);
   }, [id]);
   usePagina({
-    titulo: feria?.nombre ?? 'Feria',
+    titulo: feria?.nombre ?? (cargando || error ? 'Feria' : 'Feria no encontrada'),
+    noIndex: !cargando && !error && !feria,
     descripcion: feria
       ? feria.descripcion ||
         `${feria.nombre}${feria.lugar ? ` en ${feria.lugar}` : ''}: ${feria.totalEmpresas} empresas participantes. Regístrate y recibe tu tarjeta con QR.`
@@ -56,7 +57,7 @@ export default function FeriaDetalle() {
             </button>
           </Alert>
         ) : !feria ? (
-          <EmptyState icon={<CalendarDays />} title="Esta feria no existe">
+          <EmptyState icon={<CalendarDays />} title="Esta feria no existe" encabezado="h1">
             <Link to="/ferias" className="btn btn-primary">
               Ver todas las ferias
             </Link>

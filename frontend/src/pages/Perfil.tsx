@@ -7,6 +7,7 @@ import { useAsync } from '../lib/useAsync';
 import { Alert, Avatar, Field, PageHeader } from '../components/ui';
 import PasswordInput from '../components/PasswordInput';
 import MiPlanTarjeta from '../components/MiPlanTarjeta';
+import DosPasosCuenta from '../components/DosPasosCuenta';
 import { mensajeError, useToast } from '../context/ToastContext';
 import { errorConfirmacion, errorEmail, errorPassword } from '../lib/validacion';
 import { useValidacion } from '../lib/useValidacion';
@@ -78,6 +79,8 @@ export default function Perfil() {
               onCancelar={() => setAbierto(null)}
             />
           </Ajuste>
+
+          {cuenta && <DosPasosCuenta activa={cuenta.dosPasos} respaldos={cuenta.respaldosRestantes} onCambio={recargar} />}
 
           <Sesiones otras={cuenta?.otrasSesiones ?? 0} desde={cuenta?.sesionDesde ?? null} onCerradas={recargar} />
         </section>

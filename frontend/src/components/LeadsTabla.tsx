@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ChevronRight, FileSpreadsheet, Inbox, Mail, Phone, Search } from 'lucide-react';
+import { FileSpreadsheet, Inbox, Layers, Mail, Phone, Search } from 'lucide-react';
 import type { Calificacion, EstadoLead, LeadDetalle, PaginaLeads } from '../types';
 import { leadsApi, todasLasPaginas } from '../services/api';
 import { useAsync } from '../lib/useAsync';
@@ -10,6 +10,7 @@ import { descargarExcel } from '../lib/excel';
 import { Alert, Avatar, CalificacionBadge, EmptyState, Loader } from './ui';
 import Paginacion from './Paginacion';
 import PanelLateral, { DatoPanel } from './PanelLateral';
+import ListaVistas, { CeldaPrincipal, SelectorVista, useVista } from './ListaVistas';
 
 interface Props {
   /** Alcance: los leads de la empresa (su panel). */
@@ -57,6 +58,7 @@ export default function LeadsTabla({ alcance, archivo, encabezado }: Props) {
   const [abierto, setAbierto] = useState<LeadDetalle | null>(null);
   const [guardando, setGuardando] = useState<string | null>(null);
   const [descargando, setDescargando] = useState(false);
+  const [vista, setVista] = useVista('leads-empresa', true);
   const toast = useToast();
 
   useEffect(() => {
@@ -154,6 +156,7 @@ export default function LeadsTabla({ alcance, archivo, encabezado }: Props) {
           <button className="btn btn-outline btn-sm" onClick={exportar} disabled={!data?.total || descargando} title="Descarga en Excel lo que ves con la búsqueda y los filtros">
             <FileSpreadsheet size={15} /> {descargando ? 'Exportando…' : 'Excel'}
           </button>
+          <SelectorVista vista={vista} onCambiar={setVista} grupo={{ etiqueta: 'Por seguimiento', icono: Layers }} />
         </div>
 
         {leads.length === 0 ? (
@@ -161,48 +164,65 @@ export default function LeadsTabla({ alcance, archivo, encabezado }: Props) {
             {hayLeads ? 'Prueba con otro filtro.' : 'Los contactos aparecerán aquí cuando escanees el QR de los visitantes.'}
           </EmptyState>
         ) : (
-          <div className="table-scroll">
-            <table className="table table-compacta">
-              <thead>
-                <tr>
-                  <th>Contacto</th>
-                  <th>Calificación</th>
-                  <th>Estado</th>
-                  <th aria-label="Ver detalle" />
-                </tr>
-              </thead>
-              <tbody>
-                {leads.map((l) => (
-                  <tr key={l.id} className="clickable" onClick={() => setAbierto(l)}>
-                    <td className="celda-principal">
-                      <div className="cell-person cell-person-1linea">
-                        <Avatar nombre={l.visitante?.nombre ?? '?'} size={32} />
-                        <div>
-                          <strong>{l.visitante?.nombre ?? 'Visitante eliminado'}</strong>
-                          <span>{[l.visitante?.email, l.visitante?.telefono].filter(Boolean).join(' · ') || '—'}</span>
-                        </div>
-                      </div>
-                    </td>
-                    <td>
-                      <CalificacionBadge c={l.calificacion} />
-                      <div className="small muted">{haceCuanto(l.actualizadoEn)}</div>
-                    </td>
-                    <td>
-                      <EstadoLeadSelect
-                        valor={l.estado}
-                        onCambio={(e) => cambiarEstado(l, e)}
-                        deshabilitado={guardando === l.id}
-                        etiqueta={`Estado del lead de ${l.visitante?.nombre ?? 'visitante'}`}
-                      />
-                    </td>
-                    <td className="celda-flecha">
-                      <ChevronRight size={18} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ListaVistas
+            vista={vista}
+            items={leads}
+            id={(l) => l.id}
+            abiertoId={abierto?.id}
+            onAbrir={setAbierto}
+            etiqueta={(l) => `Ver detalle de ${l.visitante?.nombre ?? 'visitante'}`}
+            columnas={[
+              {
+                titulo: 'Contacto',
+                celda: (l) => (
+                  <CeldaPrincipal
+                    avatar={<Avatar nombre={l.visitante?.nombre ?? '?'} size={32} />}
+                    titulo={l.visitante?.nombre ?? 'Visitante eliminado'}
+                    detalle={[l.visitante?.email, l.visitante?.telefono].filter(Boolean).join(' · ') || '—'}
+                  />
+                ),
+              },
+              {
+                titulo: 'Calificación',
+                celda: (l) => (
+                  <>
+                    <CalificacionBadge c={l.calificacion} />
+                    <div className="small muted">{haceCuanto(l.actualizadoEn)}</div>
+                  </>
+                ),
+              },
+              {
+                titulo: 'Estado',
+                celda: (l) => (
+                  <EstadoLeadSelect
+                    valor={l.estado}
+                    onCambio={(e) => cambiarEstado(l, e)}
+                    deshabilitado={guardando === l.id}
+                    etiqueta={`Estado del lead de ${l.visitante?.nombre ?? 'visitante'}`}
+                  />
+                ),
+                secundaria: true,
+              },
+            ]}
+            tarjeta={(l) => ({
+              avatar: <Avatar nombre={l.visitante?.nombre ?? '?'} size={40} />,
+              estado: <CalificacionBadge c={l.calificacion} />,
+              titulo: l.visitante?.nombre ?? 'Visitante eliminado',
+              subtitulo: l.visitante?.telefono || l.visitante?.email || '—',
+              etiquetas: (
+                <span className="lv-etiquetas">
+                  <span className={`badge tone-${ESTADOS_LEAD[l.estado]?.tone ?? 'gray'}`}>{ESTADOS_LEAD[l.estado]?.label ?? l.estado}</span>
+                  {l.visitante?.empresa && <span className="lv-etiqueta">{l.visitante.empresa}</span>}
+                </span>
+              ),
+              pie: l.nota ? `“${l.nota}”` : haceCuanto(l.actualizadoEn),
+            })}
+            grupo={{
+              etiqueta: 'Por seguimiento',
+              de: (l) => CALIFICACIONES[l.calificacion].label,
+              orden: CALIFICACION_ORDEN.map((c) => CALIFICACIONES[c].label),
+            }}
+          />
         )}
         <div className="table-foot muted small">
           <span>{filtrando ? `${data?.total ?? 0} de ${data?.totalSinFiltros ?? 0} contactos` : `${data?.totalSinFiltros ?? 0} contactos`}</span>

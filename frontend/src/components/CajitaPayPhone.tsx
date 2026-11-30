@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Loader } from './ui';
-import CajitaDemo from './CajitaDemo';
 
 const CSS = 'https://cdn.payphonetodoesposible.com/box/v2.0/payphone-payment-box.css';
 const JS = 'https://cdn.payphonetodoesposible.com/box/v2.0/payphone-payment-box.js';
@@ -52,12 +51,6 @@ function cargarPayPhone(): Promise<void> {
  * aplicación (/contratar/resultado), donde el backend confirma el pago.
  */
 export default function CajitaPayPhone({ opciones }: { opciones: Record<string, unknown> }) {
-  // Modo demostración (sin cuenta de PayPhone): cajita de prueba con el resto del flujo real.
-  if (opciones.demo) return <CajitaDemo opciones={opciones} />;
-  return <CajitaReal opciones={opciones} />;
-}
-
-function CajitaReal({ opciones }: { opciones: Record<string, unknown> }) {
   const [error, setError] = useState<string | null>(null);
   const [lista, setLista] = useState(false);
   const dibujada = useRef<string | null>(null);
